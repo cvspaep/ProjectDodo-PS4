@@ -1,0 +1,30 @@
+name: PS4 pkg
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pkg:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y clang lld libssl-dev libicu-dev
+      - name: OpenSSL 1.1 for PkgTool
+        run: |
+          curl -sSfo /tmp/ssl.deb http://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb
+          echo "7cf39d70a639017d1dd7c8d36daa2258063608688e449fddf40ffdd46f992a78  /tmp/ssl.deb" | sha256sum -c
+          sudo dpkg -i /tmp/ssl.deb
+      - name: Fetch OpenOrbis
+        run: |
+          curl -sSfL https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz | tar xz -C "$RUNNER_TEMP"
+          echo "OO_PS4_TOOLCHAIN=$RUNNER_TEMP/OpenOrbis/PS4Toolchain" >> "$GITHUB_ENV"
+      - name: Build
+        run: DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 ps4/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProjectDodo-PS4-pkg
+          path: ps4/out/*.pkg
+          if-no-files-found: error
