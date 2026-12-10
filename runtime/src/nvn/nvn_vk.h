@@ -32,6 +32,7 @@ struct TlsArray {
 
 namespace nx::nvn {
 
+    uint64_t bytes = 0;       // its device memory (nvn_residency.cpp counts it)
 struct GpuImage {
     VkImage image = VK_NULL_HANDLE;
     VkDeviceMemory memory = VK_NULL_HANDLE;
@@ -86,6 +87,10 @@ uint32_t memory_type(uint32_t bits, VkMemoryPropertyFlags want);
 // The image behind an NVN texture (guest NVNtexture*), made on first use.
 GpuImage* image_of(uint64_t texture);
 // Presents replayed so far (the replay thread's frames, in queue order with the submits).
+namespace replay {
+void draw_phase_log(uint64_t frames);  // nvn_draw.cpp: where the draws' replay time went
+uint64_t astc_deferred_take();          // nvn_upload.cpp: draws skipped for a texture decoding in the background
+}
 extern uint64_t g_replay_presents;
 // NX_1D_IMAGES=1 (bisecting, nvn_pipeline.cpp): NVN 1D and 1D-array textures as Vulkan 1D images, the old way. By
 // default they are 2D / 2D-array images of height 1, which the translated shaders (1D sampled as 2D) can view (G8).
@@ -293,6 +298,14 @@ struct FrameTimes {
 FrameTimes& frame_times();
 void frame_log(uint64_t frames);  // the mode's counters, with the timing log
 void free_retired_images(uint64_t completed);
+// nvn_frames.cpp: an image no texture uses any more, freed once no submit in flight can use it (the grave).
+void retire_image(std::shared_ptr<GpuImage> img);
+// nvn_residency.cpp: GPU memory of texture images, and freeing images of textures not drawn for a while when direct
+// memory runs low (NX_EVICT_LOW_MB, default 400 on the PS4; 0: off). residency_tick: the replay thread, before a submit.
+void image_memory_add(int64_t bytes);
+void residency_alloc_failed();
+void residency_tick();
+bool astc_job_pending(const GpuImage* img);  // nvn_upload.cpp: decoding in the background, keyed by the image
 // A GPU-written image of a destroyed texture with the same memory and shape (nvn_frames.cpp), or null.
 std::shared_ptr<GpuImage> reuse_image(const Texture& t);  // images of textures destroyed before submit `completed` + 1
 void retire_image(std::shared_ptr<GpuImage> img);  // freed once no submit can use it (a resized screen target)
@@ -397,7 +410,15 @@ void zero_draws_log();
 void frame_sig_flush(uint64_t presents);  // NX_FRAME_SIG=1: the frame's draw signature, logged (nvn_draw_trace.cpp)
 void debug_snapshot(VkCommandBuffer cb, GpuImage& img, uint64_t draw);
 extern uint32_t g_snap_layer, g_snap_level;  // the layer and level debug_snapshot reads (default 0)
-void debug_snapshots_write();  // nvn_pipeline.cpp: before an image is freed
+void debug_snapshots_write();
+// A storyboard of one frame (nvn_debug.cpp): asked for by diag_request (any thread), started and ended at presents.
+void diag_request();
+bool diag_active();
+void diag_frame_boundary(uint64_t presents);
+void diag_pass(VkCommandBuffer cb, GpuImage& img, uint32_t slot, uint32_t draws, const std::string& fs);
+void diag_line(const std::string& line);   // into diag/passes.txt
+void diag_want_texture(uint64_t texture);  // sampled by the storyboard frame: pictured on the next one
+void diag_textures(VkCommandBuffer cb);    // outside a pass: those pictures, once  // nvn_pipeline.cpp: before an image is freed
 
 // nvn_debug.cpp: GPU time per render pass (NX_GPU_PROFILE=1).
 bool gpu_profile_on();  // NX_GPU_PROFILE=1: per-pass labels, every submit waited for (nvn_debug.cpp)

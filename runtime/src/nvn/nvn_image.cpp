@@ -280,7 +280,14 @@ GpuImage* image_of(uint64_t guest) {
     VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     ai.allocationSize = req.size;
     ai.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    if (!check(p_vkAllocateMemory(vk_device(), &ai, nullptr, &img->memory), "vkAllocateMemory")) return nullptr;
+    if (!check(p_vkAllocateMemory(vk_device(), &ai, nullptr, &img->memory), "vkAllocateMemory")) {
+        p_vkDestroyImage(vk_device(), img->image, nullptr);  // (was kept: one VkImage lost per failure)
+        img->image = VK_NULL_HANDLE;
+        residency_alloc_failed();  // textures not drawn for a while make room before the next submit
+        return nullptr;
+    }
+    img->bytes = req.size;
+    image_memory_add(int64_t(req.size));
     p_vkBindImageMemory(vk_device(), img->image, img->memory, 0);
     constexpr VkComponentSwizzle kSwizzle[] = {VK_COMPONENT_SWIZZLE_ZERO, VK_COMPONENT_SWIZZLE_ONE, VK_COMPONENT_SWIZZLE_R,
                                                VK_COMPONENT_SWIZZLE_G,    VK_COMPONENT_SWIZZLE_B,   VK_COMPONENT_SWIZZLE_A};

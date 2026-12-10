@@ -1,28 +1,29 @@
 name: PS4 pkg
 on:
   push:
-    branches: [main]
+    branches: [main, ps4-wip]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   pkg:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Install tools
-        run: sudo apt-get update && sudo apt-get install -y clang lld libssl-dev libicu-dev
-      - name: OpenSSL 1.1 for PkgTool
+      - name: Build tools
+        run: sudo bash ps4/smw/scripts/install-build-deps.sh
+      - name: Build (stand-in game code)
         run: |
-          curl -sSfo /tmp/ssl.deb http://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb
-          echo "7cf39d70a639017d1dd7c8d36daa2258063608688e449fddf40ffdd46f992a78  /tmp/ssl.deb" | sha256sum -c
-          sudo dpkg -i /tmp/ssl.deb
-      - name: Fetch OpenOrbis
+          set -o pipefail
+          bash ps4/build.sh 2>&1 | tee build.log
+      - name: Publish error log
+        if: failure() && github.ref == 'refs/heads/ps4-wip'
         run: |
-          curl -sSfL https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz | tar xz -C "$RUNNER_TEMP"
-          echo "OO_PS4_TOOLCHAIN=$RUNNER_TEMP/OpenOrbis/PS4Toolchain" >> "$GITHUB_ENV"
-      - name: Build
-        run: DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 ps4/build.sh
+          mkdir /tmp/log && cd /tmp/log
+          { grep -E -A4 'error:|^FAILED|CMake Error|undefined symbol' "$GITHUB_WORKSPACE/build.log" | head -400; echo ----; tail -60 "$GITHUB_WORKSPACE/build.log"; } | cut -c1-400 > log.txt
+          git init -q && git add log.txt
+          git -c user.name=ci -c user.email=ci@localhost commit -qm log
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:ci-log
       - uses: actions/upload-artifact@v4
         with:
           name: ProjectDodo-PS4-pkg

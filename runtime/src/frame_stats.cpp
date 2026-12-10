@@ -156,6 +156,9 @@ void thread_counters(uint64_t& cpu_ns, long faults[2], long switches[2]) {
 // (`powerprofilesctl launch -p performance -- tail --pid=<us> -f /dev/null`, the way GameMode and Steam do it) holds
 // the profile until this process ends; the daemon puts the user's profile back by itself. Nothing happens when
 // powerprofilesctl or the daemon is missing. NX_POWER_PROFILE=0 never asks.
+#if defined(__ORBIS__)
+    if (r.ticks == 0) place_frame_thread(role);  // platform_ps4.cpp: its own core
+#endif
 void request_performance_profile() {
 #if defined(__linux__) && !defined(__ANDROID__)
     static bool done = false;
@@ -246,5 +249,15 @@ void frame_presented() {
         (unsigned long long)bins[6]);
     for (auto& b : bins) b = 0;
 }
+
+#if !defined(__ORBIS__)
+void set_guest_core(int64_t, int) {}
+void place_frame_thread(int) {}
+void prefault(uint64_t, uint64_t) {}
+bool read_extra_pad(int, PadState&) { return false; }
+bool take_diag_request() { return false; }
+bool live_fsr(bool&, float&) { return false; }
+std::string content_root() { return data_root(); }
+#endif
 
 }  // namespace nx::plat

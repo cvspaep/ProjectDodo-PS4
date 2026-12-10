@@ -59,4 +59,6 @@ void start_memory_guard() {
 
 uint64_t memguard_overlap_ns(uint64_t, uint64_t) { return 0; }
 
+uint64_t direct_memory_free() { return UINT64_MAX; }  // the PS4 only (memguard_ps4.cpp)
+
 }  // namespace nx::plat

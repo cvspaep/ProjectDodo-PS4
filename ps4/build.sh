@@ -1,25 +1,50 @@
-#!/bin/sh
-# Needs OO_PS4_TOOLCHAIN, clang and ld.lld. Output: ps4/out/*.pkg
-set -eu
-T=$OO_PS4_TOOLCHAIN
-B=$T/bin/linux
-cd "$(dirname "$0")"
-CID=IV0000-DODO00001_00-PROJECTDODO00000
-rm -rf out && mkdir -p out/sce_sys/about out/sce_module
-cp "$T"/samples/hello_world/sce_sys/about/right.sprx out/sce_sys/about/
-cp "$T"/samples/hello_world/sce_sys/icon0.png out/sce_sys/
-cp "$T"/samples/hello_world/sce_module/*.prx out/sce_module/
-clang --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -Wall -isysroot "$T" -isystem "$T/include" -c main.c -o out/main.o
-ld.lld -m elf_x86_64 -pie --script "$T/link.x" --eh-frame-hdr -L"$T/lib" -lc -lkernel -lSceSystemService "$T/lib/crt1.o" out/main.o -o out/dodo.elf
-cd out
-"$B/create-fself" -in=dodo.elf -out=dodo.oelf --eboot eboot.bin --paid 0x3800000000000011
-P="$B/PkgTool.Core"
-S=sce_sys/param.sfo
-$P sfo_new $S
-set_i() { $P sfo_setentry $S $1 --type Integer --maxsize 4 --value $2; }
-set_s() { $P sfo_setentry $S $1 --type Utf8 --maxsize $2 --value "$3"; }
-set_i APP_TYPE 1; set_i ATTRIBUTE 0; set_i DOWNLOAD_DATA_SIZE 0; set_i SYSTEM_VER 0
-set_s APP_VER 8 01.00; set_s VERSION 8 01.00; set_s CATEGORY 4 gd
-set_s CONTENT_ID 48 $CID; set_s TITLE 128 "Project Dodo (bootstrap)"; set_s TITLE_ID 12 DODO00001
-"$B/create-gp4" -out pkg.gp4 --content-id=$CID --files "eboot.bin sce_sys/about/right.sprx sce_sys/param.sfo sce_sys/icon0.png $(echo sce_module/*.prx)"
-$P pkg_build pkg.gp4 .
+#!/usr/bin/env bash
+# Builds the PS4 package on Ubuntu 24.04. First, once: sudo bash ps4/smw/scripts/install-build-deps.sh
+#   ps4/build.sh                      stand-in game code (checks that the runtime builds; the pkg cannot play)
+#   ps4/build.sh /path/to/acnh/gen    code recompiled from your own copy
+# Output: ps4/out/*.pkg. A package built from real game code is for your console only: never share or upload it.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$HERE/.."
+export PS4_BUILD_ROOT="${PS4_BUILD_ROOT:-$HOME/dodo-ps4}"
+export PS4_SYSROOT="$PS4_BUILD_ROOT/sysroot"
+mkdir -p "$PS4_BUILD_ROOT"/{build,third_party}
+
+SDK_URL=https://github.com/iHaiDeeZ/SMW/releases/download/sdk-1/SMW-PS4-SDK-1.tar.xz
+SDK_SHA256=15e7927cb01fa877c04ef59beca33907cb7fe3d39b035e3e296661c3a0f2e026
+if [ ! -d "$PS4_BUILD_ROOT/build/mesa" ]; then
+    T="$(mktemp -d)"
+    curl -fsSL "$SDK_URL" -o "$T/sdk.tar.xz"
+    echo "$SDK_SHA256  $T/sdk.tar.xz" | sha256sum -c -
+    tar -C "$T" -xJf "$T/sdk.tar.xz"
+    rm -rf "$PS4_SYSROOT"
+    mv "$T/smw-ps4-sdk/sysroot" "$PS4_SYSROOT"
+    mv "$T/smw-ps4-sdk/build/mesa" "$PS4_BUILD_ROOT/build/mesa"
+    rm -rf "$T"
+fi
+VKH="$PS4_BUILD_ROOT/third_party/Vulkan-Headers"
+[ -d "$VKH" ] || git clone -q --depth 1 --branch v1.4.357 https://github.com/KhronosGroup/Vulkan-Headers "$VKH"
+
+GEN="${1:-}"
+if [ -z "$GEN" ]; then
+    python3 "$ROOT/tools/make_fake_gen.py" "$PS4_BUILD_ROOT/stand-in" 4
+    GEN="$PS4_BUILD_ROOT/stand-in/gen"
+fi
+
+source "$HERE/smw/scripts/ps4-env.sh"
+B="$PS4_BUILD_ROOT/build/dodo"
+ps4_cmake -S "$ROOT" -B "$B" -G Ninja \
+    -DCMAKE_TOOLCHAIN_FILE="$HERE/smw/toolchain/ps4-smw.cmake" \
+    -DCMAKE_PROJECT_SwitchGamesRecomp_INCLUDE="$HERE/smw/toolchain/ps4-love-style.cmake" \
+    -DPS4_PAID=0x3800000000000035 -DPS4_MESA_BUILD="$PS4_BUILD_ROOT/build/mesa" \
+    -DNX_PS4=ON -DNX_GAME=acnh -DNX_GEN_DIR="$GEN" -DNX_VULKAN_INCLUDE="$VKH/include"
+ninja -C "$B" -k 0 -j "${JOBS:-$(nproc)}"
+
+STAGE="$PS4_BUILD_ROOT/stage"
+rm -rf "$STAGE" "$HERE/out"
+mkdir -p "$STAGE/sce_sys" "$HERE/out"
+cp "$B/acnh_eboot/eboot.bin" "$STAGE/"
+cp "$HERE/sce_sys/icon0.png" "$STAGE/sce_sys/"
+echo 00.01 > "$STAGE/version.txt"
+SFO_STYLE=plain NO_RIGHT_SPRX=1 DOLPHIN_PS4_MODULES_DIR=/nonexistent \
+    bash "$HERE/smw/scripts/make-pkg.sh" "$STAGE" DODO00001 "Project Dodo" 00.01 PROJECTDODO "$HERE/out"

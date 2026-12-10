@@ -1,6 +1,10 @@
 // Pipelines and sampled resources (nvn_pipeline.h). Everything is cached for the life of the process: layouts by
 // their bindings, pipelines by their full state, samplers by their state, views by (image, type).
 #include <algorithm>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
 #include <array>
 #include <atomic>
 #include <condition_variable>
@@ -65,6 +69,8 @@ VkFormat view_format(const GpuImage& img, uint32_t nvn) {
     if (logged.insert({img.nvn_format, nvn}).second && logged.size() <= 40)
         log("nvn/vk: texture format %#x viewed as %#x%s", img.nvn_format, nvn, ok ? "" : " (not compatible: ignored)");
     return ok ? f : img.format;
+    static std::mutex lock;  // the pipeline workers (graphics_pipeline) make modules too
+    std::lock_guard lk(lock);
 }
 
 VkImageViewType view_type(const ImageShape& s) {  // SPIR-V Dim: 0 1D, 1 2D, 2 3D, 3 Cube

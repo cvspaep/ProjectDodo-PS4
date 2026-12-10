@@ -60,6 +60,8 @@ int64_t current_thread_id();  // the host OS thread id
 // False where not implemented.
 bool profile(const int64_t* tids, const uint64_t* const* guest_lr, size_t count, int seconds, const std::string& path);  // the host thread's name (debuggers, profilers, top)
 uint64_t monotonic_ns();
+// PS4: the largest free piece of direct memory as of the last second (memguard_ps4.cpp); elsewhere UINT64_MAX.
+uint64_t direct_memory_free();
 
 // ---- files ----
 FILE* fopen_utf8(const std::string& path, const char* mode);
@@ -75,6 +77,9 @@ bool read_asset(const std::string& path, std::string& out);  // a file of the AP
 // ---- output ----
 void log_line(const char* line);  // stderr / logcat
 std::string data_root();
+// Where the game's read-only content is (extract/romfs, spirv, analysis): data_root(), except on the PS4 when the
+// package carries it (/app0/data). Saves, logs, settings and caches stay in data_root().
+std::string content_root();
 std::string setting(const std::string& key);  // a player setting: config.txt (Android), NX_<KEY> (PC); "" if unset          // where private/ lives ("private" on PC, the app's external files dir on Android)
 // The OS locale as a BCP 47 tag ("zh-Hans-CN", "pt-BR"). "" where the process has no device locale of its own
 // (desktop builds read LANG instead). Android does not put the phone's language in LANG.
@@ -113,10 +118,24 @@ bool https_request(const std::string& method, const std::string& url,
                    const std::vector<std::pair<std::string, std::string>>& headers, const std::string& body,
                    int& status, std::string& out, std::string& error);
 #endif
+#if defined(__ORBIS__)
+// A storyboard of the next frame was asked for (PS4: L3 + R3 held a second; nvn_debug.cpp diag_*). Once per ask.
+bool take_diag_request();
+// The present step's FSR 1 settings as they are now (the PS4's quick menu changes them while the game runs): false
+// where the environment's NX_FSR / NX_FSR_SHARP stay in charge.
+bool live_fsr(bool& on, float& sharpness);
+#endif
 // thermal.cpp: the share of the asked rows the GPU keeps up with now (dynamic resolution; 1 elsewhere).
 float dynamic_render_scale();
 // The settings' defaults that differ on phones: there the 3D picture's rows follow the GPU ("auto", above) and FSR
 // brings it to the screen's size.
+// Placement on the host's cores (platform_ps4.cpp; nothing elsewhere): the guest thread on host thread `host_tid`
+// runs on guest core `core` now (svcCreateThread, svcSetThreadCoreMask); the calling thread has frame role `role`.
+void set_guest_core(int64_t host_tid, int core);
+void place_frame_thread(int role);
+// Makes [addr, addr + size) of committed guest memory present, so the OS kernel can write there (platform_ps4.cpp
+// maps guest memory on first touch; nothing elsewhere).
+void prefault(uint64_t addr, uint64_t size);
 #if defined(__ANDROID__)
 inline constexpr const char* kDefaultResolution = "auto";
 inline constexpr const char* kDefaultUpscaler = "fsr";

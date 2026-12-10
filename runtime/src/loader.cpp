@@ -67,7 +67,7 @@ std::mutex g_write_lock;  // taken before g_log_lock: the order of the lines on 
 std::condition_variable g_log_cv;
 std::string g_pending;
 // Elsewhere every line is written at once, as before (a local disk; exit_process does not flush there).
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(__ORBIS__)
 bool g_log_sync = false;
 #else
 bool g_log_sync = true;

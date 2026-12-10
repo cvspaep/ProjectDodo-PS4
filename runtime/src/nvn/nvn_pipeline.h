@@ -94,7 +94,9 @@ struct PipelineKey {
     // colour outputs to 0..1 (none for the tonemap replacements).
     uint32_t clamp_colors = 0;
 };
-VkPipeline graphics_pipeline(const PipelineKey& key, const ProgramLayout& layout);
+// `may_defer`: a new pipeline may be compiled in the background (NX_ASYNC_PIPELINES): null until it is ready.
+VkPipeline graphics_pipeline(const PipelineKey& key, const ProgramLayout& layout, bool may_defer = false);
+uint64_t deferred_draws_take();  // draws skipped for a pipeline being compiled, since the last call
 // Under NX_ASYNC_PIPELINES, whether the next graphics_pipeline may skip its draw while the pipeline compiles: only a
 // draw into a screen target, which the game draws again every frame (nvn_draw.cpp sets it per draw).
 void pipeline_skip_allowed(bool allowed);

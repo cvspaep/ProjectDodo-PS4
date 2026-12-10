@@ -54,6 +54,8 @@ bool narrow_pass_barrier() {
     static const bool on = std::getenv("NX_PASS_BARRIER_NARROW") != nullptr;
     return on;
 }
+uint32_t g_diag_draws = 0;  // the storyboard: draws in this pass, its last fragment shader
+std::string g_diag_fs;
 
 // A vertex shader sampling a rendered image after a narrow pass-end barrier: the pass ends (it cannot take a barrier
 // inside) and the writes so far are made visible to the vertex stages.
@@ -336,6 +338,22 @@ void dispatch(VkCommandBuffer cb, const Cmd& c) {
     if (!pipeline) return;
     draw_end_rendering(cb, 2);
     gather_textures(stages);
+    if (diag_active()) {  // the storyboard: what this dispatch reads
+        std::string line = "  dispatch cs " + cs->hash + " " + std::to_string(x) + "x" + std::to_string(y) + "x" +
+                           std::to_string(z);
+        for (size_t k = 0; k < g_textures.handles.size(); k++) {
+            uint64_t texture = 0;
+            SamplerInfo si;
+            texture_for(g_textures.handles[k], texture, si);
+            GpuImage* img = texture ? image_of(texture) : nullptr;
+            char b[128];
+            std::snprintf(b, sizeof b, " t%zu=%llx(%ux%u vk%d%s)", k, (unsigned long long)texture, img ? img->width : 0,
+                          img ? img->height : 0, img ? int(img->format) : 0, img && img->rendered ? " rt" : "");
+            line += b;
+            diag_want_texture(texture);
+        }
+        diag_line(line);
+    }
     build_sets(cb, stages, layout);
     p_vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     bind_sets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout);
@@ -912,7 +930,35 @@ bool shadow_target(const Targets& t) {
     return d && uw_shadow_map(*d);
 }
 
+// Where a draw's replay time goes (logged with the per-frame timings, nvn_vk.cpp): the textures gathered (uploads,
+// layouts), the descriptor sets (uniform copies), the vertex and index data, the pass begun, the pipeline looked up
+// (or made), the binds and the draw call. Phase k is the time from mark k-1 (or the draw's start) to mark k.
+namespace {
+enum Phase { kPhTextures, kPhSets, kPhInputs, kPhPass, kPhPipeline, kPhCommands, kPhCount };
+uint64_t g_phase_ns[kPhCount], g_phase_draws = 0;
+struct PhaseClock {
+    uint64_t last = plat::monotonic_ns();
+    void mark(Phase p) {
+        uint64_t now = plat::monotonic_ns();
+        g_phase_ns[p] += now - last;
+        last = now;
+    }
+};
+}  // namespace
+
+void phase_log(uint64_t frames) {
+    if (!g_phase_draws || !frames) return;
+    const double f = double(frames) * 1e6;
+    log("nvn/vk: draw replay per frame: %.0f draws, textures %.2f ms, sets %.2f, vertex/index %.2f, pass %.2f, "
+        "pipeline %.2f, binds+draw %.2f",
+        double(g_phase_draws) / double(frames), g_phase_ns[kPhTextures] / f, g_phase_ns[kPhSets] / f,
+        g_phase_ns[kPhInputs] / f, g_phase_ns[kPhPass] / f, g_phase_ns[kPhPipeline] / f, g_phase_ns[kPhCommands] / f);
+    for (uint64_t& n : g_phase_ns) n = 0;
+    g_phase_draws = 0;
+}
+
 bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, const Cmd& c) {
+    PhaseClock clock;
     (*g_stats).total++;
     if ((*g_state).rasterizer_discard || !(*g_state).render_enable) return false;  // nothing reaches the targets
     if (shadows_quality() == Shadows::Off && shadow_target(t)) {
@@ -1036,7 +1082,22 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
             }
     }
     // Textures first: an upload or a layout change cannot happen inside the render pass.
-    uint32_t gathered = gather_textures(*shaders);
+    // A draw into the frame's own targets (redrawn every frame: a 2D colour target of at least 256x144, or a
+    // depth-only pass) may skip a frame while a new pipeline or a new texture is made in the background. Light probes
+    // (cube faces), arrays and small targets (LUTs, rendered once or rarely) wait for theirs.
+    bool may_defer = true;
+    for (uint32_t k = 0; k < t.color_count && may_defer; k++) {
+        GpuImage* img = t.colors[k] ? image_of(t.colors[k]) : nullptr;
+        if (img && (img->view_type != VK_IMAGE_VIEW_TYPE_2D || img->layers > 1 || img->width < 256 || img->height < 144))
+            may_defer = false;
+    }
+    if (!t.color_count && !t.depth) may_defer = false;
+    uint32_t gathered = gather_textures(*shaders, may_defer);
+    clock.mark(kPhTextures);
+    if (gathered & kTexturesPending) {
+        g_stats.no_pipeline++;
+        return false;
+    }
     if ((*t_bail)) return false;  // a parallel replay worker gave up the chunk: nothing more is recorded
     draw_part(0);
     {   // NX_DUMP_DRAW_TEXTURES=<fs hash>@<draw>: the images the first such draw samples, snapshotted (frames/00000_c00000NN)
@@ -1150,7 +1211,9 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
         draw_end_rendering(cb, 1);
     }
 
+    probe_fill(t, fs);  // NX_PROBE_FILL (nvn_draw_trace.cpp)
     build_sets(cb, *shaders, layout);
+    clock.mark(kPhSets);
     if ((*t_bail)) return false;
     draw_part(1);
     // Vertex and index data before the pass begins: a range a dispatch of this submit wrote may need a GPU copy
@@ -1159,6 +1222,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
     if (!draw_inputs_shared(cb, vs, indexed, c, in)) {
         (*g_stats).no_indices++;
         return false;
+    clock.mark(kPhInputs);
     }
     check_vertex_ranges(vs, fs, indexed, c, in);  // NX_CHECK_VERTS (nvn_written.cpp)
     if ((*t_bail)) return false;
@@ -1169,6 +1233,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
             char label[128];
             std::snprintf(label, sizeof label, "%ux%u L%u fs %s", img ? img->width : 0, img ? img->height : 0,
                           t.views.level[0], fs ? fs->hash.c_str() : "-");
+    clock.mark(kPhPass);
             gpu_profile_mark(cb, label);
         }
         if (gpu_busy_on()) cb = frame_pass_part(cb);
@@ -1331,7 +1396,8 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
         const uint64_t f = g_frame.load(std::memory_order_relaxed);
         pipeline_skip_allowed(ti && (ti->uw || (ti->drawn_before && ti->drawn_before + 1 >= f)));
     }
-    VkPipeline pipeline = graphics_pipeline(key, layout);
+    VkPipeline pipeline = graphics_pipeline(key, layout, may_defer);
+    clock.mark(kPhPipeline);
     if ((*t_bail)) return false;
     if (!pipeline) {
         (*g_stats).no_pipeline++;
@@ -1386,6 +1452,9 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
                 // A sampled image this pass renders to: the next draw may need the pass broken (pass_wrote).
                 for (uint32_t i = 0; i < 9; i++)
                     if ((*g_pass_images)[i] == img) prep.valid = false;
+    clock.mark(kPhCommands);
+    g_phase_draws++;
+    if (diag_active()) g_diag_draws++, g_diag_fs = fs ? fs->hash : vs->hash;
                 prep.textures.push_back({tx, img});
             }
             if (k < dt.bindings.size()) {
@@ -1507,6 +1576,12 @@ void draw_log_stats() {
             (unsigned long long)(*g_state_kept));
     (*g_state_set) = (*g_state_kept) = 0;
     clears_log();
+    diag_textures(cb);  // the last storyboard frame's sampled textures (once)
+    if (diag_active()) {  // the storyboard: what this pass left in its colour targets
+        for (uint32_t k = 0; k < g_pass.color_count && k < 8; k++)
+            if (g_pass_images[k]) diag_pass(cb, *g_pass_images[k], k, g_diag_draws, g_diag_fs);
+        g_diag_draws = 0, g_diag_fs.clear();
+    }
     log("nvn passes ended: %llu submit end, %llu draw, %llu dispatch, %llu clear of other targets, %llu clear larger than "
         "the pass, %llu copy, %llu snapshot, %llu SetRenderTargets", (unsigned long long)(*g_pass_ends)[0],
         (unsigned long long)(*g_pass_ends)[1], (unsigned long long)(*g_pass_ends)[2], (unsigned long long)(*g_pass_ends)[3],
@@ -1639,5 +1714,9 @@ uint64_t draw_take_dump_request() {
     g_dump_request = 0;
     return r;
 }
+
+namespace replay {
+void draw_phase_log(uint64_t frames) { phase_log(frames); }
+}  // namespace replay
 
 }  // namespace nx::nvn
