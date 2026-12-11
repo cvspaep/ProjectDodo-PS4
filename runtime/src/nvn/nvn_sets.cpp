@@ -247,18 +247,6 @@ const SupportBuffer* support_block(float width, float height, const RenderScales
     b.width = width, b.height = height, b.scales = scales;
     last = (*g_support_used) - 1;
     b.sb = support_buffer_defaults();
-// PS4 (AMD): every buffer load and store checks the descriptor's range in hardware; a read past it returns 0, as on
-// Maxwell, and a write past it is dropped. The zero padding to 4 KB / 64 KB that Metal needs (it reads garbage past a
-// buffer) cost ~5 ms of copies a course frame (13 MB) on the PS4's CPU: buffers there are bound at their own size.
-uint64_t padding(uint64_t metal_min) {
-#if defined(__ORBIS__)
-    static const bool pad = std::getenv("NX_PS4_PAD_BUFFERS") != nullptr;  // bisecting: the padding as elsewhere
-    return pad ? metal_min : 16;
-#else
-    return metal_min;
-#endif
-}
-
     support_buffer_set_viewport(b.sb, width, height, false, scales.rt);
     apply_scales(b.sb, scales);
     return &b.sb;
@@ -847,7 +835,7 @@ void sets_bind(VkCommandBuffer cb, VkPipelineBindPoint point, const ProgramLayou
 
 // Texture bindings of a program's stages and their handles, into (*g_textures). kNeedBreak: one needs a transfer or a
 // layout change (so no render pass may be open while the sets are built); kSampledPending: one has a pending clear.
-uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders, bool may_defer) {
+uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders) {
     DrawTextures& t = (*g_textures);
     // The bindings depend on the stages only: kept while runs of draws use the same program (they were rebuilt for each
     // of ~5000 draws a frame, with the per-draw vectors zero filled: 0.7 ms a frame at 60 fps).
@@ -892,7 +880,6 @@ uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders, bool may
         // A pool entry naming a texture that no longer exists samples the dummy, like no texture: it ended the
         // render pass at every draw (~1.4M times in a run, docs/nvn/DEBUG.md #34).
         if (HandleSlot* slot = handle_slot(handle)) {
-        if (texture && astc_pending(texture, may_defer)) out |= kTexturesPending;
             if (slot->object) texture = slot->texture, slot->object->last_sampled = submit_ns;
             r.sampler = slot->sampler, r.view = slot->view;
             VkSampler& vk = slot->vk_sampler[b->image.depth ? 1 : 0];  // the same for every draw: a cache key built

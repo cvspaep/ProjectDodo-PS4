@@ -1,22 +1,12 @@
 // Texture uploads (nvn_pipeline.h): guest pool memory into the host image, untiled, widened where the host stores a
 // format wider than NVN does, and checked against what the copies read (docs/nvn/DEBUG.md #50).
 #include <algorithm>
-#include <unordered_map>
-#include <thread>
-#include <mutex>
-#include <memory>
-#include <deque>
-#include <condition_variable>
-#include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <set>
 #include <vector>
 
 #include "nvn_astc.h"
-#define STB_DXT_STATIC
-#define STB_DXT_IMPLEMENTATION
-#include "stb_dxt.h"
 #include "nvn_pipeline.h"
 #include "nvn_tiling.h"
 #include "platform.h"
@@ -73,23 +63,7 @@ bool copies_fit(const Texture& t, const VkBufferImageCopy* r, uint32_t n, uint64
     return false;
 }
 
-// One level layer of RGBA8 texels (w x h, rows back to back) as BC3 blocks (DXT5: 16 bytes per 4x4), the edge blocks
-// padded with their last row and column. stb_dxt (public domain), normal quality: ~4 ms a megatexel on a Jaguar core.
-void encode_bc3(const uint8_t* rgba, uint32_t w, uint32_t h, uint8_t* out) {
-    uint8_t block[64];
-    for (uint32_t by = 0; by < h; by += 4)
-        for (uint32_t bx = 0; bx < w; bx += 4) {
-            for (uint32_t y = 0; y < 4; y++)
-                for (uint32_t x = 0; x < 4; x++)
-                    std::memcpy(block + (y * 4 + x) * 4,
-                                rgba + (uint64_t(std::min(by + y, h - 1)) * w + std::min(bx + x, w - 1)) * 4, 4);
-            stb_compress_dxt_block(out, block, 1, STB_DXT_NORMAL);
-            out += 16;
-        }
-}
-
-// ASTC on a GPU without it (nvn_format.cpp): the untiled blocks of every level become RGBA8 texels (and on the PS4
-// then BC3 blocks, astc_bc3), and the levels
+// ASTC on a GPU without it (nvn_format.cpp): the untiled blocks of every level become RGBA8 texels, and the levels
 // are re-laid out for them (each level's layers back to back, 16-byte aligned). Logged every 200 textures: count,
 // bytes and CPU time, the cost of the decoder at load.
 void decode_astc(uint32_t format, std::vector<uint8_t>& linear, std::vector<LinearLevel>& levels, uint32_t layers,
@@ -110,24 +84,6 @@ void decode_astc(uint32_t format, std::vector<uint8_t>& linear, std::vector<Line
         if (levels[k].offset + levels[k].layer_size * layers <= linear.size())
             invalid += astc_decode_image(linear.data() + levels[k].offset, levels[k].width, levels[k].height, layers,
                                          bw, bh, srgb, rgba.data() + out[k].offset);
-    if (astc_bc3()) {  // the texels -> BC3 blocks, every level and layer (nvn_format.cpp astc_bc3)
-        std::vector<LinearLevel> bc = out;
-        uint64_t bat = 0;
-        for (LinearLevel& l : bc) {
-            l.offset = bat;
-            l.width_blocks = (l.width + 3) / 4, l.height_blocks = (l.height + 3) / 4;
-            l.layer_size = uint64_t(l.width_blocks) * l.height_blocks * 16;
-            bat += (l.layer_size * layers + 15) & ~15ull;
-        }
-        std::vector<uint8_t> blocks(bat);
-        for (size_t k = 0; k < out.size(); k++)
-            for (uint32_t z = 0; z < layers; z++)
-                encode_bc3(rgba.data() + out[k].offset + out[k].layer_size * z, out[k].width, out[k].height,
-                           blocks.data() + bc[k].offset + bc[k].layer_size * z);
-        rgba.swap(blocks);
-        out.swap(bc);
-        at = bat;
-    }
     linear.swap(rgba);
     levels.swap(out);
     const uint64_t spent = plat::monotonic_ns() - t0;
@@ -172,16 +128,6 @@ Upload texture_stage(uint64_t size) {
     return upload_alloc(size, 16);
 }
 
-// Room for a texture's texels on their way to the image. PS4: 1 MB and up get a staging buffer of their own, whatever
-// the path: the ring is 64 MB there, and the glyph cache's first upload alone (16 MB of R8 widened to RGBA8) is 64 MiB.
-// It wrapped the ring over the uploads before it in the same submit at course loads.
-Upload texel_alloc(uint64_t size, uint64_t align) {
-#if defined(__ORBIS__)
-    if (size >= (1u << 20)) return staging_alloc(size);
-#endif
-    return upload_alloc(size, align);
-}
-
 }  // namespace
 
 // NX_1D_IMAGES=1: NVN 1D textures as Vulkan 1D images again (they are 2D of height 1: Ryujinx samples 1D as 2D, G8).
@@ -202,115 +148,6 @@ void clear_image(VkCommandBuffer cb, GpuImage& img, bool magenta) {
         p_vkCmdClearDepthStencilImage(cb, img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &v, 1, &r);
     }
 }
-
-// ---- ASTC decoded in the background (NX_ASYNC_ASTC, on by default on the PS4) ----------------------------------------
-// Decoding a texture's ASTC blocks to RGBA8 on the replay thread cost the PS4 1-2 s in a window of 60 frames when new
-// objects came in (the frame dips of a course). A draw that may wait (into the frame's own targets) skips its frame
-// instead while a worker untiles and decodes a copy of the texture's bytes (the decoder's own helpers join in);
-// once done, the next upload takes the texels as they are. Other draws decode at once, as before.
-namespace {
-struct AstcJob {
-    std::shared_ptr<GpuImage> image;  // kept alive while the job runs
-    std::vector<uint8_t> raw, linear;
-    std::vector<LinearLevel> levels;
-    uint32_t format = 0, width = 0, height = 0, layers = 1, level_count = 1, bw = 1, bh = 1, bytes = 4, gobs = 0;
-    std::atomic<bool> done{false};
-};
-std::unordered_map<const GpuImage*, std::shared_ptr<AstcJob>> g_astc_jobs;  // the replay thread's
-std::mutex g_astc_lock;
-std::condition_variable g_astc_cv, g_astc_done;
-std::deque<std::shared_ptr<AstcJob>> g_astc_queue;
-uint64_t g_astc_deferred = 0;
-
-bool async_astc() {
-    static const bool on = [] {
-        const char* e = std::getenv("NX_ASYNC_ASTC");
-#if defined(__ORBIS__)
-        bool v = !e || e[0] != '0';
-#else
-        bool v = e && e[0] == '1';
-#endif
-        if (v)
-            std::thread([] {
-                for (;;) {
-                    std::shared_ptr<AstcJob> j;
-                    {
-                        std::unique_lock lk(g_astc_lock);
-                        g_astc_cv.wait(lk, [] { return !g_astc_queue.empty(); });
-                        j = g_astc_queue.front();
-                        g_astc_queue.pop_front();
-                    }
-                    j->levels = deswizzle_texture(j->raw.data(), j->raw.size(), j->width, j->height, j->layers,
-                                                  j->level_count, j->bw, j->bh, j->bytes, j->linear, j->gobs);
-                    if (!j->levels.empty()) decode_astc(j->format, j->linear, j->levels, j->layers, j->bw, j->bh);
-                    std::vector<uint8_t>().swap(j->raw);
-                    std::lock_guard lk(g_astc_lock);
-                    j->done = true;
-                    g_astc_done.notify_all();
-                }
-            }).detach();
-        return v;
-    }();
-    return on;
-}
-
-// The finished decode of `img`, taken (false: none).
-bool take_astc(const GpuImage* img, std::vector<uint8_t>& linear, std::vector<LinearLevel>& levels) {
-    if (g_astc_jobs.empty()) return false;
-    auto it = g_astc_jobs.find(img);
-    if (it == g_astc_jobs.end()) return false;
-    std::shared_ptr<AstcJob> j = it->second;
-    if (!j->done.load(std::memory_order_acquire)) {  // asked for now: wait for it
-        std::unique_lock lk(g_astc_lock);
-        g_astc_done.wait(lk, [&] { return j->done.load(); });
-    }
-    g_astc_jobs.erase(it);
-    if (j->levels.empty()) return false;
-    linear.swap(j->linear);
-    levels.swap(j->levels);
-    return true;
-}
-}  // namespace
-
-namespace replay {  // declared with the draw state (nvn_draw_state.h)
-bool astc_pending(uint64_t texture, bool may_defer) {
-    if (!async_astc()) return false;
-    Texture* t = get<Texture>(texture);
-    if (!t || !t->memory || !t->storage_size || t->stride || !astc_decoded(t->format)) return false;
-    GpuImage* img = image_of(texture);
-    if (!img || img->uploaded || img->rendered || img->alpha_from_r) return false;
-    auto it = g_astc_jobs.find(img);
-    if (it == g_astc_jobs.end()) {
-        if (!may_defer) return false;  // decoded at once by the upload, as before
-        auto j = std::make_shared<AstcJob>();
-        j->image = t->image;
-        const auto* m = reinterpret_cast<const uint8_t*>(t->memory);
-        j->raw.assign(m, m + t->storage_size);  // the game may reuse the memory while the worker reads
-        j->format = t->format, j->width = img->width, j->height = img->height;
-        j->layers = img->view_type == VK_IMAGE_VIEW_TYPE_3D ? std::max(1u, t->depth) : img->layers;
-        j->level_count = img->levels, j->gobs = t->block_height_gobs;
-        format_block(t->format, j->bw, j->bh, j->bytes);
-        g_astc_jobs[img] = j;
-        {
-            std::lock_guard lk(g_astc_lock);
-            g_astc_queue.push_back(j);
-        }
-        g_astc_cv.notify_one();
-        g_astc_deferred++;
-        return true;
-    }
-    if (it->second->done.load(std::memory_order_acquire)) return false;
-    if (!may_defer) return false;  // the upload waits for it
-    g_astc_deferred++;
-    return true;
-}
-
-uint64_t astc_deferred_take() {
-    uint64_t n = g_astc_deferred;
-    g_astc_deferred = 0;
-    return n;
-}
-}  // namespace replay
 
 void upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_t lo, uint64_t hi) {
     const bool was_uploaded = img.uploaded;
@@ -437,11 +274,8 @@ void upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_
             return;
         }
     }
-    std::vector<LinearLevel> levels;
-    const bool predecoded = astc_decoded(t.format) && take_astc(&img, linear, levels);  // decoded in the background
-    if (!predecoded)
-        levels = deswizzle_texture(reinterpret_cast<const uint8_t*>(t.memory), t.storage_size, img.width, img.height,
-                                   layers, img.levels, bw, bh, bytes, linear, t.block_height_gobs);
+    auto levels = deswizzle_texture(reinterpret_cast<const uint8_t*>(t.memory), t.storage_size, img.width,
+                                    img.height, layers, img.levels, bw, bh, bytes, linear, t.block_height_gobs);
     if (levels.empty()) {
         log("nvn/vk: texture %ux%u format %#x: could not untile (%llu bytes)", img.width, img.height, t.format,
             (unsigned long long)t.storage_size);
@@ -451,7 +285,7 @@ void upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_
         uint32_t tb = bc_decoded_bytes(t.format), slices = img.view_type == VK_IMAGE_VIEW_TYPE_3D ? layers : img.layers;
         uint64_t total = 0;
         for (const auto& l : levels) total += uint64_t(l.width) * l.height * slices * tb;
-        Upload u = texel_alloc(total, 16);
+        Upload u = upload_alloc(total, 16);
         uint64_t at = 0;
         for (uint32_t k = 0; k < levels.size(); k++) {
             bc_decode(t.format, linear.data() + levels[k].offset, levels[k].width, levels[k].height, slices, u.ptr + at);
@@ -511,8 +345,5 @@ void upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_
     p_vkCmdCopyBufferToImage(cb, u.buffer, img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, uint32_t(copies.size()),
                              copies.data());
 }
-
-// nvn_residency.cpp: an image whose ASTC blocks are being decoded in the background is not given up.
-bool astc_job_pending(const GpuImage* img) { return g_astc_jobs.count(img) != 0; }
 
 }  // namespace nx::nvn

@@ -1,17 +1,27 @@
-# PS4 port status
+# PS4 port status (work in progress, not yet run on a console)
 
-The pkg built here is a **bootstrap only**. It installs, checks `/data/ProjectDodo/`, writes `boot.log` and shows a
-notification. It does not run the game.
+Platform layer and Vulkan driver (Mesa RADV on GNM) come from https://github.com/iHaiDeeZ/SMW (see ps4/smw).
+The renderer itself is ProjectDodo's own, unchanged.
 
-## Data folder
-    /data/ProjectDodo/exefs/{main,sdk,subsdk0}
-    /data/ProjectDodo/romfs/
+## Building
+The workflow builds with **stand-in game code**: it only proves the runtime builds, that package cannot play.
+For a playable package, build on your own Ubuntu 24.04 with code recompiled from your own copy:
 
-Use only files from your own copy. Never commit them or upload them to CI.
+    sudo bash ps4/smw/scripts/install-build-deps.sh
+    ps4/build.sh /path/to/private/acnh/gen
 
-## Still to port
-1. Graphics: the NVN layer targets Vulkan, which the PS4 lacks. Needs a GNM backend and a shader translator to GCN.
-2. Platform layer: memory at fixed addresses, threads, audio, pad (new `platform_ps4.cpp`).
-3. Game code: recompiled C++ must be built locally from your own files and linked into the eboot.
-4. Dependencies: SDL3, mbedTLS, zstd and video decoding for OpenOrbis.
-5. Performance: untested. The PS4 CPU is far slower than the PCs this project was measured on.
+Never upload your game files, generated code or the resulting package.
+
+## Data folder on the console
+Copy the data folder your PC setup prepared into `/data/ProjectDodo/`:
+
+    /data/ProjectDodo/analysis/
+    /data/ProjectDodo/extract/romfs/   (or romfs/)
+    /data/ProjectDodo/spirv/
+
+Logs: `nx.log`, `boot-trace.log`, `crash.log` in the same folder.
+
+## Known gaps
+- No rumble, no file pickers, surround sound is downmixed to stereo.
+- SMW's PS4 renderer tweaks (NaN handling, memory residency, speed) are not ported.
+- Performance is untested.

@@ -949,15 +949,8 @@ void free_retired_images(uint64_t completed) {
         if (img->view) p_vkDestroyImageView(vk_device(), img->view, nullptr);
         p_vkDestroyImage(vk_device(), img->image, nullptr);
         if (img->memory) p_vkFreeMemory(vk_device(), img->memory, nullptr);
-        if (img->memory) image_memory_add(-int64_t(img->bytes));
         img->image = VK_NULL_HANDLE, img->memory = VK_NULL_HANDLE, img->view = VK_NULL_HANDLE;
     }
-}
-
-void retire_image(std::shared_ptr<GpuImage> img) {
-    if (!img) return;
-    std::lock_guard lk(g_grave_lock);
-    g_grave.push_back({g_submitted + 1, std::move(img)});
 }
 
 // Images of destroyed textures are freed once no submit can use them: the one being recorded now included (a replay

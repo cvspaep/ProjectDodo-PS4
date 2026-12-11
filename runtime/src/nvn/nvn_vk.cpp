@@ -440,9 +440,7 @@ bool init() {
     g_features = features.features;
     // NX_ASTC_DECODE=1|linear|srgb: the CPU decoder even where the GPU has ASTC (to compare the two on one GPU).
     set_astc_native(g_features.textureCompressionASTC_LDR);
-    log("nvn/vk: ASTC %s", astc_native() ? "native"
-                           : astc_bc3()  ? "decoded at upload and kept as BC3 (no textureCompressionASTC_LDR)"
-                                         : "decoded to RGBA8 at upload (no textureCompressionASTC_LDR)");
+    log("nvn/vk: ASTC %s", astc_native() ? "native" : "decoded to RGBA8 at upload (no textureCompressionASTC_LDR)");
     log("nvn/vk: depthClamp %u, depthBiasClamp %u, depthBounds %u, depth clip control %u (extension %u)",
         g_features.depthClamp, g_features.depthBiasClamp, g_features.depthBounds, g_depth_clip_control,
         has_extension(dext, "VK_EXT_depth_clip_control") ? 1u : 0u);
@@ -499,11 +497,7 @@ bool init() {
     // (docs/nvn/android-perf/PIPELINES-1810.md: 0 "upload buffer full" lines at 64 and at 32 MB on the PC; staging_wanted
     // spills bigger uploads to staging buffers in proportion to the ring).
     {
-#if defined(__ORBIS__)
-    // PS4: 64 MB. Direct memory (4.5 GiB, the GPU's and the guest's) ran out in course 1-1 (docs/nvn/android-perf/
-    // MEMORY.md: 64 MB never filled on the phone; a full ring waits for the oldest submit).
-    make_upload_buffer(64ull << 20);
-#elif defined(__ANDROID__)
+#if defined(__ANDROID__)
         // Arm Mali: its dma-buf pools cannot be mapped (no zero copy), so more goes through uploads: one submit
         // entering the Resident Services tent uploaded 144 MB and wrapped the 64 MB ring into a GPU hang (#12).
         // Samsung Xclipse (0x144D, RDNA): a scene load (the island, and back out of a building)
@@ -933,8 +927,7 @@ void log_timing(uint64_t frames) {
         ms(t.fence_ns), ms(t.submit_ns > known ? t.submit_ns - known : 0), ms(t.present_ns),
         double(t.upload_bytes) / 1e6 / double(frames), std::getenv("NX_AB") ? (g_ab_phase.load() ? ", ab B" : ", ab A") : "");
     frame_log(frames);
-    creation_log(frames);
-    replay::draw_phase_log(frames);  // nvn_draw.cpp  // pipelines and ASTC decodes of the window; saves the pipeline cache now and then
+    creation_log(frames);  // pipelines and ASTC decodes of the window; saves the pipeline cache now and then
     g_timing = {};
 }
 
@@ -972,7 +965,6 @@ void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_
     } else if (pipelined()) {  // what the retired submits were the last to use (they free nothing themselves)
         free_retired_images(frame_completed());
     }
-    residency_tick();  // direct memory low: images of textures not drawn for a while go (nvn_residency.cpp)
     if (!begin(true)) return;
     VkDeferScope defer;  // the replay's Vulkan calls on the recorder thread (nvn_vk_defer.cpp), drained by the end
     draw_begin_submit();
@@ -1123,11 +1115,6 @@ void display_timing_log() {
     static uint64_t frames = 0;
     if (++frames % 30) return;
     if (!g_refresh_ns) {
-    {
-        static uint64_t presents = 0;
-        if (plat::take_diag_request()) diag_request();  // PS4: L3 + R3 held
-        diag_frame_boundary(++presents);
-    }
         VkRefreshCycleDurationGOOGLE rc{};
         if (p_vkGetRefreshCycleDurationGOOGLE(g_device, g_swapchain, &rc) == VK_SUCCESS) g_refresh_ns = rc.refreshDuration;
         if (!g_refresh_ns) g_refresh_ns = 16'666'667;

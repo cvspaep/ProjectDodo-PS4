@@ -3,12 +3,10 @@
 // stutters when new objects come in (16-42 ms replays on the RTX 3050). The driver checks the cache header itself
 // (vendor, device, driver build): a stale file is ignored. Saved every 600 presents when it grew.
 // NX_PIPELINE_CACHE=0: no cache (bisecting, or to measure first-run stutter).
-#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
 
-#include "nvn_pipeline.h"
 #include <atomic>
 #include <mutex>
 #include <thread>

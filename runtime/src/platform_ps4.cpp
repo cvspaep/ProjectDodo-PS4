@@ -57,6 +57,7 @@
 #include <nx/game.h>
 #include <nx/runtime.h>
 
+#include "config.h"
 #include "kernel.h"
 #include "platform.h"
 #include "ps4/ps4_boot_screen.h"
@@ -899,6 +900,28 @@ uint32_t audio_queued() {
 
 void audio_pause(bool paused) { g_audio_paused = paused; }
 
+// ---- desktop-only facilities: no window, file manager or pickers on the PS4 -----------------------------------
+std::string controller_kind() { return "playstation"; }
+std::string controller_name() { return "DualShock 4"; }
+std::string device_locale() { return ""; }
+uint64_t display_generation() { return 1; }
+int display_refresh_hz() { return 60; }
+void open_path(const std::string&) {}
+uint32_t pick_path(bool, const std::string&) { return 1; }  // answered at once as cancelled
+uint32_t pick_file(const std::string&, const char*) { return 1; }
+bool pick_result(uint32_t, std::string& path) { path.clear(); return true; }
+void picture_shown() {}
+void rumble(float, float, uint32_t) {}  // not wired to the DualShock yet
+void set_fullscreen(bool) {}
+void set_master_volume(float v) {
+    if (g_audio_port < 0) return;
+    int32_t level = int32_t(32768 * std::clamp(v, 0.0f, 1.0f)), volume[2] = {level, level};
+    sceAudioOutSetVolume(g_audio_port, 0x3, volume);
+}
+void show_fatal(const char* text) { trace("fatal: %s", text); }
+uint64_t wait_vblank() { return 0; }
+uint64_t window_shown_count() { return 1; }
+
 // ---- Vulkan: RADV linked in, with the VideoOut surface (ps4/ps4_vk_wsi.cpp) ------------------------------------
 
 void* vulkan_get_instance_proc_addr() { return ps4::vk_get_instance_proc_addr(); }
@@ -1055,6 +1078,7 @@ int main() {
     mkdir(kDataRoot, 0777);
     trace("Project Dodo %s starting (%s)", app_version().c_str(), nx::game::kInfo.title);
     load_config();
+    nx::config_apply();  // config.ini -> NX_* defaults, as the desktop builds do
     // PS4 defaults (config.txt overrides them): the game renders at 1280x720 and FidelityFX Super Resolution 1 (EASU,
     // then RCAS sharpening) brings it to the TV's 1080p in the present pass (nvn_present.cpp).
     setenv("NX_FSR", "1", 0);

@@ -89,18 +89,6 @@ void trace_cube_draw(const Targets& t, const ShaderInfo* vs, const ShaderInfo* f
                       v.levels, v.min_layer, !img ? " no image" : img->rendered ? " rt" : img->uploaded ? " up" : "",
                       img && img->layout == VK_IMAGE_LAYOUT_UNDEFINED ? " undef" : "", self ? " SELF" : "");
         tex += b;
-        // What an uploaded input holds in guest memory (once per texture): the probes' direction map was all zeros
-        // on the Mac (DEBUG.md #46), and a zero direction normalized is NaN on AMD (the PS4's black probes).
-        static std::set<uint64_t> seen_inputs;
-        if (img && !img->rendered && tx && tx->memory && tx->storage_size && seen_inputs.insert(texture).second)
-            if (const uint8_t* m = reinterpret_cast<const uint8_t*>(tx->memory)) {  // a host pointer, as the uploads read it
-                uint64_t n = std::min<uint64_t>(tx->storage_size, 4u << 20), nonzero = 0;
-                for (uint64_t i = 0; i < n; i++) nonzero += m[i] != 0;
-                const uint16_t* h = reinterpret_cast<const uint16_t*>(m);
-                log("cube input t%zu %llx (%ux%u f%x, %llu bytes): %llu non-zero, first %04x %04x %04x %04x %04x %04x %04x %04x",
-                    k, (unsigned long long)texture, tx->width, tx->height, tx->format, (unsigned long long)n,
-                    (unsigned long long)nonzero, h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
-            }
     }
     GpuImage* d = t.depth ? image_of(t.depth) : nullptr;
     log("cube draw %llu frame %llu: vs %s fs %s targets %u:%llx level %u layer %u depth %llx (%ux%u)%s",
@@ -126,34 +114,6 @@ void trace_cube_draw(const Targets& t, const ShaderInfo* vs, const ShaderInfo* f
 }
 
 }  // namespace
-
-// NX_PROBE_FILL=1, a test: the course's light probes (64x64 cubes, all 6 faces at once from a direction map) whose
-// colour uniforms c5[16] (ground) and c5[17] (sky) are all zero get grey ones, written into guest memory before the
-// draw's uniforms are uploaded. On the PS4 the lit models of a course are black; this tells whether that comes from
-// those probes (the game gave them no colours) or from somewhere else.
-void probe_fill(const Targets& t, const ShaderInfo* fs) {
-    static const bool on = [] {
-        const char* e = std::getenv("NX_PROBE_FILL");
-        return e && e[0] == '1';
-    }();
-    if (!on || !fs || t.color_count != 6) return;
-    static const char* const kProbes[] = {"00ac777b25b4b6fa", "e414e1ef1482c2da", "4a6dc3d30cdb07bf",
-                                          "205d2f47b1ab3dfc", "4e1313181efe0f0d", "11b509fb5bb7b39d"};
-    if (std::none_of(std::begin(kProbes), std::end(kProbes), [&](const char* h) { return fs->hash == h; })) return;
-    const Range& u = g_state.uniforms[1][2];  // fs c5
-    if (!u.address || u.size < 18 * 16) return;
-    auto* f = const_cast<float*>(reinterpret_cast<const float*>(guest_bytes(u.address)));
-    if (!f) return;
-    for (int k = 0; k < 3; k++)
-        if (f[16 * 4 + k] != 0.0f || f[17 * 4 + k] != 0.0f) return;
-    const float ground[4] = {0.3f, 0.3f, 0.3f, 1.0f}, sky[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-    std::memcpy(f + 16 * 4, ground, sizeof ground);
-    std::memcpy(f + 17 * 4, sky, sizeof sky);
-    dedup_invalidate(reinterpret_cast<const uint8_t*>(f), u.size);
-    static uint64_t filled = 0;
-    if (++filled == 1 || filled % 100 == 0)
-        log("probe fill: %llu probe draws given grey colours (fs %s)", (unsigned long long)filled, fs->hash.c_str());
-}
 
 namespace {
 std::map<uint64_t, std::string> g_nan_writers;  // storage address -> the last compute shader bound to it
@@ -450,25 +410,6 @@ void trace_draw(const Targets& t, uint32_t mode, bool indexed, const Cmd& c, con
                 (unsigned long long)g_frame.load(std::memory_order_relaxed));
         }
     frame_sig_draw(t, indexed, count, instances, fs, tex_bindings, handles);
-    if (diag_active()) {  // the storyboard: what this draw reads
-        std::string line = "  draw " + std::to_string(g_stats.done) + " vs " + vs->hash + " fs " + (fs ? fs->hash : "-");
-        for (size_t k = 0; k < tex_bindings.size() && k < handles.size(); k++) {
-            uint64_t texture = 0;
-            SamplerInfo si;
-            ViewInfo vw;
-            texture_for(handles[k], texture, si, &vw);
-            GpuImage* img = texture ? image_of(texture) : nullptr;
-            char b[160];
-            std::snprintf(b, sizeof b, " t%zu=%llx(%ux%u vk%d l%u L%u%s%s cmp%u lod%g..%g)", k,
-                          (unsigned long long)texture, img ? img->width : 0, img ? img->height : 0,
-                          img ? int(img->format) : 0, img ? img->levels : 0, img ? img->layers : 0,
-                          img && img->rendered ? " rt" : "", img && (img->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) ? " depth" : "",
-                          si.compare_mode, double(si.lod_min), double(si.lod_max));
-            line += b;
-            diag_want_texture(texture);
-        }
-        diag_line(line);
-    }
     // NX_TRACE_DRAWS=<first draw>: logs 80 draws from there.
     static const char* trace_env = std::getenv("NX_TRACE_DRAWS");
     static const uint64_t trace_from = trace_env ? std::strtoull(trace_env, nullptr, 10) : 0;

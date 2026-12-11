@@ -142,6 +142,4 @@ void start_memory_guard() {
     }).detach();
 }
 
-uint64_t direct_memory_free() { return UINT64_MAX; }  // the PS4 only (memguard_ps4.cpp)
-
 }  // namespace nx::plat
