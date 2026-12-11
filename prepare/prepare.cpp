@@ -1047,7 +1047,8 @@ private:
             fs::remove_all(out_ / "game" / t.name, ec);
             log(std::string(t.name) + ": its library was built from another version of the game (" + id + "), removed");
         }
-        fs::remove_all(gen_, ec);  // the libraries are built: the C++ is no longer needed
+        // NX_PREPARE_KEEP_GEN=1: the PS4 build compiles gen/ into its own app (ps4/make-pkg.sh)
+        if (const char* k = std::getenv("NX_PREPARE_KEEP_GEN"); !(k && k[0] == '1')) fs::remove_all(gen_, ec);  // the libraries are built: the C++ is no longer needed
         if (own_cache) fs::remove_all(cache, ec);
         progress(1);
         return 0;

@@ -900,6 +900,21 @@ uint32_t audio_queued() {
 
 void audio_pause(bool paused) { g_audio_paused = paused; }
 
+namespace nx { void cpu_profile_register(const char*) {} }  // NX_CPU_PROFILE (cpu_profile.cpp) is not on the PS4
+
+namespace nx::plat {
+// What the data folder holds, in the boot trace: the code is part of this app, but the game's files are not.
+static void check_game_folder() {
+    const std::string r = data_root();
+    auto has = [&](const char* sub) { return access((r + "/" + sub).c_str(), F_OK) == 0; };
+    trace("game folder %s: romfs %s, spirv %s, analysis %s, aoc %s", r.c_str(),
+          (has("romfs") || has("extract/romfs") || has("romfs.pak")) ? "found" : "MISSING",
+          (has("spirv") || has("spirv.pak")) ? "found" : "MISSING", has("analysis") ? "found" : "MISSING",
+          (has("aoc") || has("dlc")) ? "found" : "none (optional)");
+    if (has("exefs")) trace("exefs/ is there but the PS4 cannot run it: its code is compiled into this app on a PC (ps4/make-pkg.sh)");
+}
+}  // namespace nx::plat
+
 // ---- desktop-only facilities: no window, file manager or pickers on the PS4 -----------------------------------
 std::string controller_kind() { return "playstation"; }
 std::string controller_name() { return "DualShock 4"; }
@@ -1078,6 +1093,7 @@ int main() {
     mkdir(kDataRoot, 0777);
     trace("Project Dodo %s starting (%s)", app_version().c_str(), nx::game::kInfo.title);
     load_config();
+    nx::plat::check_game_folder();
     nx::config_apply();  // config.ini -> NX_* defaults, as the desktop builds do
     // PS4 defaults (config.txt overrides them): the game renders at 1280x720 and FidelityFX Super Resolution 1 (EASU,
     // then RCAS sharpening) brings it to the TV's 1080p in the present pass (nvn_present.cpp).
