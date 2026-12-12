@@ -318,7 +318,10 @@ public:
         }
         shaders();
         packs();
-        if (!built && fs::exists(gen_ / "main" / "table.cpp")) {
+        const char* gen_only = std::getenv("NX_PREPARE_GEN_ONLY");
+        if (gen_only && gen_only[0] == '1') {
+            log("NX_PREPARE_GEN_ONLY: the code is in gen/, no library is built");
+        } else if (!built && fs::exists(gen_ / "main" / "table.cpp")) {
             int rc = compile_all(false);
             // Not when the toolchain itself is at fault: without the variant it fails the same way after a second full
             // cycle, or, if the fault was passing, the libraries come out without 60 FPS and are kept so.
@@ -500,6 +503,8 @@ private:
         log("platforms: " + join(targets_));
         bool compile = !chosen_libraries_built() || fs::exists(gen_ / "main" / "table.cpp");
         if (skip_recompile_ && !fs::exists(gen_ / "main" / "table.cpp")) compile = false;
+        // NX_PREPARE_GEN_ONLY=1: only gen/ (the C++), no library for any platform, so no zig (ps4/make-pkg.sh)
+        if (const char* g = std::getenv("NX_PREPARE_GEN_ONLY"); g && g[0] == '1') compile = false;
         if (compile) {
             if (o_.zig.empty()) refuse("the toolchain (zig) that compiles the game's code is missing");
             if (std::string why = gl::check_toolchain(o_.zig, o_.zig_lib); !why.empty()) refuse(why);
