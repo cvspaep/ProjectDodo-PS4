@@ -900,9 +900,6 @@ uint32_t audio_queued() {
 
 void audio_pause(bool paused) { g_audio_paused = paused; }
 
-namespace nx { void cpu_profile_register(const char*) {} }  // NX_CPU_PROFILE (cpu_profile.cpp) is not on the PS4
-
-namespace nx::plat {
 // What the data folder holds, in the boot trace: the code is part of this app, but the game's files are not.
 static void check_game_folder() {
     const std::string r = data_root();
@@ -913,7 +910,6 @@ static void check_game_folder() {
           (has("aoc") || has("dlc")) ? "found" : "none (optional)");
     if (has("exefs")) trace("exefs/ is there but the PS4 cannot run it: its code is compiled into this app on a PC (ps4/make-pkg.sh)");
 }
-}  // namespace nx::plat
 
 // ---- desktop-only facilities: no window, file manager or pickers on the PS4 -----------------------------------
 std::string controller_kind() { return "playstation"; }
@@ -954,6 +950,8 @@ int vulkan_create_surface(void* instance, void*, uint64_t* surface, void* gipa) 
 }
 
 }  // namespace nx::plat
+
+namespace nx { void cpu_profile_register(const char*) {} }  // NX_CPU_PROFILE (cpu_profile.cpp) is not on the PS4
 
 // ---- fault handler, crash report and entry --------------------------------------------------------------------
 
