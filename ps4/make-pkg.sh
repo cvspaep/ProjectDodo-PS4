@@ -15,6 +15,15 @@ sudo apt-get install -y cmake ninja-build clang lld python3 libsdl3-dev libvulka
 mkdir -p "$WORK/host"
 cmake -S "$ROOT" -B "$WORK/host" -G Ninja -DNX_GAME=acnh -DCMAKE_BUILD_TYPE=Release
 ninja -C "$WORK/host" acnh_prepare
-NX_PREPARE_GEN_ONLY=1 NX_PREPARE_KEEP_GEN=1 "$(find "$WORK/host" -name acnh_prepare -type f | head -1)" "${ARGS[@]}" --out "$WORK/game" --platforms linux-x64
+# the shader converter (.NET 10, built to one native program: tools/build_shader_tool.py)
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+if ! command -v dotnet >/dev/null || ! dotnet --list-sdks | grep -q '^10\.'; then
+  curl -sSfL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
+  bash /tmp/dotnet-install.sh --channel 10.0 --install-dir "$HOME/.dotnet"
+  export DOTNET_ROOT="$HOME/.dotnet" PATH="$HOME/.dotnet:$PATH"
+fi
+sudo apt-get install -y zlib1g-dev 2>/dev/null || true
+python3 "$ROOT/tools/build_shader_tool.py" linux-x64 "$WORK/shader-tool"
+NX_PREPARE_GEN_ONLY=1 NX_PREPARE_KEEP_GEN=1 "$(find "$WORK/host" -name acnh_prepare -type f | head -1)" "${ARGS[@]}" --out "$WORK/game" --platforms linux-x64 --shader-tool "$WORK/shader-tool/spirv_harness"
 bash "$HERE/build.sh" "$WORK/game/gen"
 echo "Package: $(ls "$HERE"/out/*.pkg). Data to copy to /data/ProjectDodo/: $WORK/game (without gen/ and game/)"
