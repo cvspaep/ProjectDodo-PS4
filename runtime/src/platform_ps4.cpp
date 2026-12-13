@@ -1019,8 +1019,11 @@ void load_config() {
     if (!f) return;
     char line[512];
     int n = 0;
+    bool first = true;
     while (std::fgets(line, sizeof line, f)) {
         std::string s(line);
+        if (first && s.compare(0, 3, "\xEF\xBB\xBF") == 0) s.erase(0, 3);  // a byte-order mark from a phone editor
+        first = false;
         if (auto hash = s.find('#'); hash != std::string::npos) s.resize(hash);
         auto eq = s.find('=');
         if (eq == std::string::npos) continue;
