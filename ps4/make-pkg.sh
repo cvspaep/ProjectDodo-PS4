@@ -25,5 +25,6 @@ fi
 sudo apt-get install -y zlib1g-dev 2>/dev/null || true
 python3 "$ROOT/tools/build_shader_tool.py" linux-x64 "$WORK/shader-tool"
 NX_PREPARE_GEN_ONLY=1 NX_PREPARE_KEEP_GEN=1 "$(find "$WORK/host" -name acnh_prepare -type f | head -1)" "${ARGS[@]}" --out "$WORK/game" --platforms linux-x64 --shader-tool "$WORK/shader-tool/spirv_harness"
+if [ "${DODO_STAGE:-all}" = prepare ]; then echo "Stage 1 done: gen/ and the data folder are in $WORK/game"; exit 0; fi
 bash "$HERE/build.sh" "$WORK/game/gen"
 echo "Package: $(ls "$HERE"/out/*.pkg). Data to copy to /data/ProjectDodo/: $WORK/game (without gen/ and game/)"
