@@ -841,6 +841,8 @@ FetchContent_Declare(zstd
     SOURCE_SUBDIR build/cmake
     EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(zstd)
+# no tracing hooks: they are weak undefined symbols, and the PS4 executable maker rejects any unresolved symbol
+target_compile_definitions(libzstd_static PRIVATE ZSTD_NO_TRACE=1)
 target_sources(${NX_GAME} PRIVATE runtime/src/nookkit.cpp)
 target_link_libraries(${NX_GAME} PRIVATE libzstd_static)
 if(WIN32)
