@@ -1113,7 +1113,7 @@ int main() {
     }
     ps4::boot_screen_start();  // our own picture with a progress bar until the game's first frame
     if (access("/data/ProjectDodo/profile.txt", F_OK) == 0) ps4_sampler_start();
-    ps4_hang_watch_start(reinterpret_cast<const volatile uint64_t*>(&g_frame));
+    ps4_hang_watch_start(reinterpret_cast<const volatile uint64_t*>(&nx::g_frame));
     detect_cores();
     g_cross_confirms = !(std::getenv("NX_BUTTONS") && std::strcmp(std::getenv("NX_BUTTONS"), "nintendo") == 0);
     ps4::settings_load(g_cross_confirms);  // the quick menu's settings (ps4_menu.cpp): button mapping, FSR
