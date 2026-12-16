@@ -1,0 +1,68 @@
+FAILED: [code=1] CMakeFiles/acnh.dir/runtime/src/platform_ps4.cpp.obj 
+/usr/bin/clang++-21 -DMBEDTLS_USER_CONFIG_FILE=\"/home/runner/work/ProjectDodo-PS4/ProjectDodo-PS4/runtime/src/mbedtls/nx_mbedtls_config.h\" -DNX_HAS_SUBSDK0 -DNX_HAVE_ZLIB -DNX_VERSION_STRING=\"83b86a0\" -I/home/runner/work/ProjectDodo-PS4/ProjectDodo-PS4/runtime/include -I/home/runner/work/ProjectDodo-PS4/ProjectDodo-PS4/runtime/src -I/home/runner/work/ProjectDodo-PS4/ProjectDodo-PS4/games/acnh 
+/home/runner/work/ProjectDodo-PS4/ProjectDodo-PS4/runtime/src/platform_ps4.cpp:1116:70: error: use of undeclared identifier 'g_frame'; did you mean 'nx::g_frame'?
+ 1116 |     ps4_hang_watch_start(reinterpret_cast<const volatile uint64_t*>(&g_frame));
+      |                                                                      ^~~~~~~
+      |                                                                      nx::g_frame
+/home/runner/work/ProjectDodo-PS4/ProjectDodo-PS4/runtime/include/nx/runtime.h:130:30: note: 'nx::g_frame' declared here
+----
+/home/runner/work/ProjectDodo-PS4/ProjectDodo-PS4/runtime/src/save_unlink.cpp:206:75: warning: 'u8path<std::string, 0>' is deprecated [-Wdeprecated-declarations]
+  206 |     for (int n = 2; fs::exists(dst, ec) && n < 100; n++) dst = root / fs::u8path(island + " " + when + " (" + std::to_string(n) + ")");
+      |                                                                           ^
+/home/runner/dodo-ps4/sysroot/include/c++/v1/__filesystem/u8path.h:73:23: note: 'u8path<std::string, 0>' has been explicitly marked deprecated here
+   73 | _LIBCPP_HIDE_FROM_ABI _LIBCPP_DEPRECATED_WITH_CHAR8_T path u8path(const _Source& __s) {
+      |                       ^
+/home/runner/dodo-ps4/sysroot/include/c++/v1/__config:766:45: note: expanded from macro '_LIBCPP_DEPRECATED_WITH_CHAR8_T'
+  766 | #    define _LIBCPP_DEPRECATED_WITH_CHAR8_T _LIBCPP_DEPRECATED
+      |                                             ^
+/home/runner/dodo-ps4/sysroot/include/c++/v1/__config:713:49: note: expanded from macro '_LIBCPP_DEPRECATED'
+  713 | #      define _LIBCPP_DEPRECATED __attribute__((__deprecated__))
+      |                                                 ^
+/home/runner/work/ProjectDodo-PS4/ProjectDodo-PS4/runtime/src/save_unlink.cpp:237:30: warning: 'u8path<std::string, 0>' is deprecated [-Wdeprecated-declarations]
+  237 |     const fs::path dir = fs::u8path(device_save);
+      |                              ^
+/home/runner/dodo-ps4/sysroot/include/c++/v1/__filesystem/u8path.h:73:23: note: 'u8path<std::string, 0>' has been explicitly marked deprecated here
+   73 | _LIBCPP_HIDE_FROM_ABI _LIBCPP_DEPRECATED_WITH_CHAR8_T path u8path(const _Source& __s) {
+      |                       ^
+/home/runner/dodo-ps4/sysroot/include/c++/v1/__config:766:45: note: expanded from macro '_LIBCPP_DEPRECATED_WITH_CHAR8_T'
+  766 | #    define _LIBCPP_DEPRECATED_WITH_CHAR8_T _LIBCPP_DEPRECATED
+      |                                             ^
+/home/runner/dodo-ps4/sysroot/include/c++/v1/__config:713:49: note: expanded from macro '_LIBCPP_DEPRECATED'
+  713 | #      define _LIBCPP_DEPRECATED __attribute__((__deprecated__))
+      |                                                 ^
+/home/runner/work/ProjectDodo-PS4/ProjectDodo-PS4/runtime/src/save_unlink.cpp:300:70: warning: 'u8path<std::string, 0>' is deprecated [-Wdeprecated-declarations]
+  300 |               "backups/save-link-fix/" + save_storage::path_utf8(fs::u8path(backup).filename()) + ".";
+      |                                                                      ^
+/home/runner/dodo-ps4/sysroot/include/c++/v1/__filesystem/u8path.h:73:23: note: 'u8path<std::string, 0>' has been explicitly marked deprecated here
+   73 | _LIBCPP_HIDE_FROM_ABI _LIBCPP_DEPRECATED_WITH_CHAR8_T path u8path(const _Source& __s) {
+      |                       ^
+/home/runner/dodo-ps4/sysroot/include/c++/v1/__config:766:45: note: expanded from macro '_LIBCPP_DEPRECATED_WITH_CHAR8_T'
+  766 | #    define _LIBCPP_DEPRECATED_WITH_CHAR8_T _LIBCPP_DEPRECATED
+      |                                             ^
+/home/runner/dodo-ps4/sysroot/include/c++/v1/__config:713:49: note: expanded from macro '_LIBCPP_DEPRECATED'
+  713 | #      define _LIBCPP_DEPRECATED __attribute__((__deprecated__))
+      |                                                 ^
+4 warnings generated.
+[318/329] Building CXX object CMakeFiles/nx_prepare_io.dir/prepare/io/nso.cpp.obj
+[319/329] Building CXX object CMakeFiles/nx_prepare_io.dir/prepare/io/pak.cpp.obj
+[320/329] Building CXX object CMakeFiles/nx_mod_manager.dir/runtime/src/mod_manager.cpp.obj
+[321/329] Building CXX object CMakeFiles/nx_prepare_io.dir/prepare/io/romfs_pak.cpp.obj
+[322/329] Linking CXX static library libnx_mod_manager.a
+[323/329] Building CXX object CMakeFiles/nx_prepare_io.dir/prepare/io/inputs.cpp.obj
+[324/329] Building CXX object CMakeFiles/acnh.dir/runtime/src/nookkit.cpp.obj
+/home/runner/work/ProjectDodo-PS4/ProjectDodo-PS4/runtime/src/nookkit.cpp:1422:28: warning: 'u8path<std::string, 0>' is deprecated [-Wdeprecated-declarations]
+ 1422 |         fs::path dir = fs::u8path(root) / "NookKit" / kind;
+      |                            ^
+/home/runner/dodo-ps4/sysroot/include/c++/v1/__filesystem/u8path.h:73:23: note: 'u8path<std::string, 0>' has been explicitly marked deprecated here
+   73 | _LIBCPP_HIDE_FROM_ABI _LIBCPP_DEPRECATED_WITH_CHAR8_T path u8path(const _Source& __s) {
+      |                       ^
+/home/runner/dodo-ps4/sysroot/include/c++/v1/__config:766:45: note: expanded from macro '_LIBCPP_DEPRECATED_WITH_CHAR8_T'
+  766 | #    define _LIBCPP_DEPRECATED_WITH_CHAR8_T _LIBCPP_DEPRECATED
+      |                                             ^
+/home/runner/dodo-ps4/sysroot/include/c++/v1/__config:713:49: note: expanded from macro '_LIBCPP_DEPRECATED'
+  713 | #      define _LIBCPP_DEPRECATED __attribute__((__deprecated__))
+      |                                                 ^
+1 warning generated.
+[325/329] Building CXX object CMakeFiles/nx_prepare_io.dir/prepare/io/spirv_pak.cpp.obj
+[326/329] Linking CXX static library libnx_prepare_io.a
+ninja: build stopped: cannot make progress due to previous errors.
