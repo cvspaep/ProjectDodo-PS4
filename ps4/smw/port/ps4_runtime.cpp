@@ -23,6 +23,8 @@
 #include <sys/mman.h>
 #include <time.h>
 
+extern "C" void ps4_spin_backoff(void);  // below: a lock waiter sleeps instead of yielding
+
 #include <atomic>
 #include <sys/types.h>
 
@@ -297,7 +299,7 @@ std::atomic<bool> g_arenaKeyReady{false};
 
 void lockFreeArenas() {
     while (g_freeArenaLock.test_and_set(std::memory_order_acquire))
-        sched_yield();
+        ps4_spin_backoff();
 }
 void unlockFreeArenas() { g_freeArenaLock.clear(std::memory_order_release); }
 
@@ -724,6 +726,16 @@ void* startOnAppCores(void* raw) {
 // the default priority (256 highest .. 767 lowest, 700 default), as in Crema: logging, loading and shader
 // compiling never take their time. Audio stays higher (400).
 extern "C" int scePthreadSetprio(void* thread, int prio);
+// What a thread waiting on a spin lock does between attempts. sched_yield only hands the core to threads of the
+// same or a higher priority: the game's threads run at 650 and the helpers (loading, shader compiles, logging) at
+// 700, so three game threads waiting on the heap lock kept the three cores the helpers share, and the helper that
+// held the lock never got to release it (heartbeat.log: frames stopped, mspace_malloc/mspace_free spinning). A sleep
+// lets every priority run.
+extern "C" void ps4_spin_backoff(void) {
+    const timespec ts = {0, 100000};  // 100 us (the kernel rounds up to its tick)
+    nanosleep(&ts, nullptr);
+}
+
 extern "C" void ps4_boost_thread() {
     scePthreadSetprio(scePthreadSelf(), 650);
 }

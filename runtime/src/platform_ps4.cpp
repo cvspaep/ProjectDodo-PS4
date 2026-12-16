@@ -86,6 +86,7 @@ void ps4_watch_thread(const char* name);     // port/ps4_sampler.cpp
 void ps4_hang_watch_start(const volatile uint64_t* frame);  // port/ps4_crashlog.cpp: heartbeat.log, hang.log
 void ps4_sampler_start();                    // port/ps4_sampler.cpp
 void ps4_sampler_register_thread(const char* name);  // port/ps4_sampler.cpp
+void ps4_spin_backoff(void);                 // port/ps4_runtime.cpp: sleeps, so lower priorities run too
 void ps4_boost_thread();                     // port/ps4_runtime.cpp: priority 650 (default 700)
 extern int ac_ps4_flush_all_draws;           // RADV (Crema's Mesa): after every draw write back and invalidate every
                                              // GPU cache (a diagnostic: NX_PS4_GPU_FLUSH=1)
@@ -147,7 +148,7 @@ std::atomic<uint64_t> g_blocks{0};
 
 struct Lock {
     Lock() {
-        while (g_lock.test_and_set(std::memory_order_acquire)) sched_yield();
+        while (g_lock.test_and_set(std::memory_order_acquire)) ps4_spin_backoff();
     }
     ~Lock() { g_lock.clear(std::memory_order_release); }
 };

@@ -9,6 +9,8 @@
 #define ONLY_MSPACES 1
 #define MSPACES 1
 #define USE_LOCKS 1
+/* A waiter sleeps instead of sched_yield (see ps4_spin_backoff in ps4_runtime.cpp). */
+#define PS4_SPIN_BACKOFF 1
 #define HAVE_MMAP 0
 #define HAVE_MREMAP 0
 #define HAVE_MORECORE 0

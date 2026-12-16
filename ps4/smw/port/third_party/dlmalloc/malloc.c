@@ -1876,6 +1876,9 @@ static FORCEINLINE void x86_clear_lock(int* sl) {
 #define SPIN_LOCK_YIELD  SleepEx(SLEEP_EX_DURATION, FALSE)
 #elif defined (__SVR4) && defined (__sun) /* solaris */
 #define SPIN_LOCK_YIELD   thr_yield();
+#elif defined(PS4_SPIN_BACKOFF)
+void ps4_spin_backoff(void);
+#define SPIN_LOCK_YIELD   ps4_spin_backoff();
 #elif !defined(LACKS_SCHED_H)
 #define SPIN_LOCK_YIELD   sched_yield();
 #else
