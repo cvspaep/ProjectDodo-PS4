@@ -83,6 +83,7 @@ int32_t ps4_available_flexible_main(size_t* size) __asm__("sceKernelAvailableFle
 
 void ps4_boot_trace(const char* line);       // port/ps4_crashlog.cpp
 void ps4_watch_thread(const char* name);     // port/ps4_sampler.cpp
+void ps4_hang_watch_start(const volatile uint64_t* frame);  // port/ps4_crashlog.cpp: heartbeat.log, hang.log
 void ps4_sampler_start();                    // port/ps4_sampler.cpp
 void ps4_sampler_register_thread(const char* name);  // port/ps4_sampler.cpp
 void ps4_boost_thread();                     // port/ps4_runtime.cpp: priority 650 (default 700)
@@ -1112,6 +1113,7 @@ int main() {
     }
     ps4::boot_screen_start();  // our own picture with a progress bar until the game's first frame
     if (access("/data/ProjectDodo/profile.txt", F_OK) == 0) ps4_sampler_start();
+    ps4_hang_watch_start(reinterpret_cast<const volatile uint64_t*>(&g_frame));
     detect_cores();
     g_cross_confirms = !(std::getenv("NX_BUTTONS") && std::strcmp(std::getenv("NX_BUTTONS"), "nintendo") == 0);
     ps4::settings_load(g_cross_confirms);  // the quick menu's settings (ps4_menu.cpp): button mapping, FSR

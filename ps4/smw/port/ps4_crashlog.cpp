@@ -221,6 +221,10 @@ void crashHandler(int sig, siginfo_t* info, void* context) {
 }
 
 __attribute__((constructor(101))) void earlyInit() {
+    // Keep the previous session's hang diagnostics (heartbeat.log, hang.log): copy them off before relaunching twice.
+    mkdir("/data/ProjectDodo", 0777);
+    rename("/data/ProjectDodo/heartbeat.log", "/data/ProjectDodo/heartbeat.prev.log");
+    rename("/data/ProjectDodo/hang.log", "/data/ProjectDodo/hang.prev.log");
     if (traceFd() >= 0)
         writeFormat(traceFd(), "static init (text at %p)\n", static_cast<void*>(__text_start));
     std::set_terminate(terminateHandler);
@@ -308,4 +312,84 @@ extern "C" int __wrap_close(int fd) {
     if (ps4_netfs_close(fd))
         return 0;
     return __real_close(fd);
+}
+
+// Hang watcher. A freeze that takes down nx.log's writer and the runtime's own watchdog (neither logged
+// anything for the minute or more the app was left frozen) leaves no trace, so this one is built from
+// raw system calls only: no heap, no stdio, no locks of ours, and a thread made with the system's
+// pthread_create (not the wrap, which allocates). Once a second it appends a line to
+// /data/ProjectDodo/heartbeat.log: seconds since start, frames presented, seconds without a new frame,
+// how late the wake-up was (a whole-process stall shows here), and how long the previous write took (a
+// stuck disk shows here). When no frame has come for 5, 15, 45 and 120 s (90 s more before the first
+// frame), or when a file named dump_threads appears in /data/ProjectDodo, every thread's stack and the lock
+// it waits on go to /data/ProjectDodo/hang.log; a thread that doesn't answer the signal is listed as such
+// (stuck in the kernel). If heartbeat.log itself stops, the whole process stopped.
+extern "C" int __real_open(const char* path, int flags, ...);
+extern "C" int __real_close(int fd);
+
+namespace {
+
+const volatile uint64_t* g_watchFrame = nullptr;
+
+uint64_t monotonicMs() {
+    timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return static_cast<uint64_t>(now.tv_sec) * 1000u + static_cast<uint64_t>(now.tv_nsec) / 1000000u;
+}
+
+void* hangWatcher(void*) {
+    const int fd = __real_open("/data/ProjectDodo/heartbeat.log", O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd < 0)
+        return nullptr;
+    static const unsigned kDumpAfterSeconds[] = {5, 15, 45, 120};
+    const uint64_t start = monotonicMs();
+    uint64_t previous = start, stuckSince = start, lastFrame = *g_watchFrame, writeMs = 0;
+    unsigned dumps = 0;
+    for (;;) {
+        const timespec second = {1, 0};
+        nanosleep(&second, nullptr);
+        const uint64_t now = monotonicMs();
+        const int64_t late = static_cast<int64_t>(now - previous) - 1000;
+        previous = now;
+        const uint64_t frame = *g_watchFrame;
+        if (frame != lastFrame) {
+            lastFrame = frame;
+            stuckSince = now;
+            dumps = 0;
+        }
+        const uint64_t stuck = (now - stuckSince) / 1000;
+        writeFormat(fd, "t=%llu frame=%llu stuck=%llus late=%lldms prevwrite=%llums\n",
+                    static_cast<unsigned long long>((now - start) / 1000), static_cast<unsigned long long>(frame),
+                    static_cast<unsigned long long>(stuck), static_cast<long long>(late),
+                    static_cast<unsigned long long>(writeMs));
+        writeMs = monotonicMs() - now;
+
+        char reason[96] = {};
+        if (access("/data/ProjectDodo/dump_threads", F_OK) == 0) {
+            unlink("/data/ProjectDodo/dump_threads");
+            snprintf(reason, sizeof(reason), "requested (dump_threads) at t=%llus, frame %llu, %llus without a frame",
+                     static_cast<unsigned long long>((now - start) / 1000), static_cast<unsigned long long>(frame),
+                     static_cast<unsigned long long>(stuck));
+        } else if (dumps < sizeof(kDumpAfterSeconds) / sizeof(kDumpAfterSeconds[0]) &&
+                   stuck >= kDumpAfterSeconds[dumps] + (frame == 0 ? 85u : 0u)) {
+            snprintf(reason, sizeof(reason), "no frame for %llus (t=%llus, frame %llu)",
+                     static_cast<unsigned long long>(stuck), static_cast<unsigned long long>((now - start) / 1000),
+                     static_cast<unsigned long long>(frame));
+            dumps++;
+        }
+        if (reason[0]) {
+            writeFormat(fd, "dumping threads: %s\n", reason);
+            ps4_dump_thread_stacks("/data/ProjectDodo/hang.log", reason);
+            writeFormat(fd, "dump done after %llums\n", static_cast<unsigned long long>(monotonicMs() - now));
+        }
+    }
+}
+
+}  // namespace
+
+// Called once the runtime counts frames (platform_ps4.cpp).
+extern "C" void ps4_hang_watch_start(const volatile uint64_t* frame) {
+    g_watchFrame = frame;
+    pthread_t thread;
+    __real_pthread_create(&thread, nullptr, hangWatcher, nullptr);
 }
