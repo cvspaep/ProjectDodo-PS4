@@ -598,6 +598,9 @@ foreach(mod ${NX_MODULES})
                                         PROPERTIES COMPILE_OPTIONS -fvisibility=default)
         endif()
     # A console's flags for the game's code (NX_PLATFORM, above) go here, before elseif(UNIX): docs/PORTING.md.
+    elseif(NX_PS4)
+        # PS4 (AMD Jaguar: -march=x86-64-v2, no AVX2 or FMA): no FMA contraction, as on Linux.
+        target_compile_options(game_${mod} PRIVATE -O2 -fvisibility=hidden -march=${NX_X86_MARCH} -ffp-contract=off)
     elseif(UNIX)
         # Linux x86-64: AVX2/FMA/BMI as the Windows build (/arch:AVX2), or x86-64-v2 (NX_X86_LEVEL); no FMA
         # contraction, so a guest fmul + fadd rounds twice, as on the Switch.
