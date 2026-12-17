@@ -149,7 +149,7 @@ void parse_map(const char* text, int map[kNxCount]) {
 
 // config.txt with the menu's keys replaced (other lines, comments included, stay as they are).
 void save() {
-    static const char* const kOwned[] = {"NX_RENDER_RES", "NX_HANDHELD", "NX_FSR", "NX_FSR_SHARP", "NX_PS4_CORES",
+    static const char* const kOwned[] = {"NX_RENDER_RES", "NX_HANDHELD", "NX_FSR", "NX_PS4_CORES",
                                          "NX_PS4_MAP", "NX_PS4_FPS"};
     std::vector<std::string> lines;
     if (FILE* f = std::fopen(kConfig, "r")) {
@@ -171,7 +171,6 @@ void save() {
     else
         lines.push_back("NX_HANDHELD=1");
     lines.push_back(std::string("NX_FSR=") + (g_set.fsr ? "1" : "0"));
-    lines.push_back(std::string("NX_FSR_SHARP=") + sharp);
     lines.push_back(std::string("NX_PS4_CORES=") + kCores[g_set.cores]);
     lines.push_back("NX_PS4_FPS=" + std::to_string(g_set.counter));
     lines.push_back("NX_PS4_MAP=" + map_string(g_set.map));

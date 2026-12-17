@@ -57,6 +57,7 @@
 #include <nx/game.h>
 #include <nx/runtime.h>
 #include "ps4/ps4_platform.h"
+#include "input_device.h"
 
 #include "config.h"
 #include "kernel.h"
@@ -787,6 +788,8 @@ bool menu_pad(uint32_t& buttons, uint8_t& left_y) {
 }
 void request_diag() { g_diag_requested = true; }
 }  // namespace ps4
+
+InputDevice last_input_device() { return InputDevice::Pad; }  // the PS4 has the pad only
 
 bool take_diag_request() { return g_diag_requested.exchange(false); }
 

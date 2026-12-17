@@ -761,7 +761,21 @@ else()
     set(NX_VULKAN_SDK "C:/VulkanSDK/1.4.357.0" CACHE PATH "Vulkan SDK")
 endif()
 
-if(ANDROID)
+if(NX_PS4)
+    # PS4 (experimental, docs/PORTING.md "PS4"): RADV on GNM linked in, presenting through VideoOut
+    # (runtime/src/ps4/ps4_vk_wsi.cpp), ScePad, sceAudioOut. The toolchain file (ps4/smw/toolchain) provides
+    # PS4_RUNTIME_SOURCES, ps4_link_mesa and ps4_add_eboot. -> <build>/<game>_eboot/eboot.bin
+    add_executable(${NX_GAME} ${NX_RUNTIME_SOURCES} runtime/src/platform_ps4.cpp runtime/src/memguard_ps4.cpp
+        runtime/src/ps4/ps4_vk_wsi.cpp runtime/src/ps4/ps4_boot_screen.cpp runtime/src/ps4/ps4_boot_draw.cpp
+        runtime/src/ps4/ps4_menu.cpp runtime/src/ui/i18n.cpp ${PS4_RUNTIME_SOURCES})
+    target_include_directories(${NX_GAME} PRIVATE runtime/include runtime/src "${NX_GAME_DIR}" "${NX_VULKAN_INCLUDE}")
+    target_compile_options(${NX_GAME} PRIVATE -fvisibility=hidden -ffp-contract=off)
+    target_link_libraries(${NX_GAME} PRIVATE game_main game_sdk game_subsdk0)
+    ps4_link_mesa(${NX_GAME})
+    target_link_libraries(${NX_GAME} PRIVATE ${PS4_SYSROOT}/lib/libnfs.a ${PS4_SYSROOT}/lib/libsmb2.a
+        ${PS4_SYSROOT}/lib/libz.a SceSysmodule SceSystemService SceUserService SceVideoOut SceAudioOut ScePad SceNet)
+    ps4_add_eboot(${NX_GAME})
+elseif(ANDROID)
     # NativeActivity app: lib<game>.so, entry android_main (android_native_app_glue).
     set(GLUE "${ANDROID_NDK}/sources/android/native_app_glue")
     add_library(${NX_GAME} SHARED ${NX_RUNTIME_SOURCES} runtime/src/platform_android.cpp runtime/src/amiibo_import.cpp

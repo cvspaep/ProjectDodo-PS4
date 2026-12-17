@@ -1,0 +1,19 @@
+# PS4 (experimental): checks that need no console, no game and no secrets. Read-only; a failure never blocks anything.
+name: experimental
+on:
+  push:
+    paths: ['ps4/**', 'runtime/src/**ps4**', 'runtime/src/ps4/**', 'tests/ps4_boot_assets_test.py', 'tools/ps4/**']
+  pull_request:
+    paths: ['ps4/**', 'runtime/src/**ps4**', 'runtime/src/ps4/**', 'tests/ps4_boot_assets_test.py', 'tools/ps4/**']
+permissions:
+  contents: read
+jobs:
+  ps4-scripts:
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: shell scripts parse
+        run: for f in $(git ls-files 'ps4/*.sh' 'ps4/**/*.sh'); do bash -n "$f" || exit 1; done
+      - name: boot assets test
+        run: pip install pillow && python3 tests/ps4_boot_assets_test.py

@@ -44,7 +44,7 @@ STAGE="$PS4_BUILD_ROOT/stage"
 rm -rf "$STAGE" "$HERE/out"
 mkdir -p "$STAGE/sce_sys" "$HERE/out"
 cp "$B/acnh_eboot/eboot.bin" "$STAGE/"
-cp "$HERE/sce_sys/icon0.png" "$STAGE/sce_sys/"
+python3 "$HERE/make_icon.py" "$STAGE/sce_sys/icon0.png"
 echo 00.01 > "$STAGE/version.txt"
 SFO_STYLE=plain NO_RIGHT_SPRX=1 DOLPHIN_PS4_MODULES_DIR=/nonexistent \
     bash "$HERE/smw/scripts/make-pkg.sh" "$STAGE" DODO00001 "Project Dodo" 00.01 PROJECTDODO "$HERE/out"
