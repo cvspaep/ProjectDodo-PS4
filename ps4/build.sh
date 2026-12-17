@@ -37,7 +37,7 @@ ps4_cmake -S "$ROOT" -B "$B" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$HERE/smw/toolchain/ps4-smw.cmake" \
     -DCMAKE_PROJECT_SwitchGamesRecomp_INCLUDE="$HERE/smw/toolchain/ps4-love-style.cmake" \
     -DPS4_PAID=0x3800000000000035 -DPS4_MESA_BUILD="$PS4_BUILD_ROOT/build/mesa" \
-    -DNX_PS4=ON -DNX_GAME=acnh -DNX_GEN_DIR="$GEN" -DNX_VULKAN_INCLUDE="$VKH/include"
+    -DNX_PLATFORM=ps4 -DNX_GAME=acnh -DNX_GEN_DIR="$GEN" -DNX_VULKAN_INCLUDE="$VKH/include"
 ninja -C "$B" -k 0 -j "${JOBS:-$(nproc)}"
 
 STAGE="$PS4_BUILD_ROOT/stage"
