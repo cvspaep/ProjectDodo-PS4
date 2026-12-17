@@ -1,0 +1,29 @@
+# Experimental platforms: the player built without the game, to see that it still compiles. Not a release.
+name: Experimental
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["runtime/**", "CMakeLists.txt", "ps4/**", ".github/workflows/experimental.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  ps4:
+    name: PS4 (experimental)
+    runs-on: ubuntu-24.04
+    continue-on-error: true   # a failure here never blocks a merge
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build tools
+        run: sudo bash ps4/smw/scripts/install-build-deps.sh
+      - name: Toolchain and sysroot (pinned sources, SHA-256 checked: ps4/smw/toolchain/prepare-sysroot.sh)
+        run: bash ps4/smw/toolchain/prepare-sysroot.sh
+      - name: Build the player (no game code, as the release jobs do)
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DNX_PLATFORM=ps4 \
+                -DCMAKE_TOOLCHAIN_FILE=ps4/smw/toolchain/ps4-smw.cmake \
+                -DNX_GAME=acnh -DNX_GAME_FROM_FOLDER=ON -DNX_GEN_DIR="$RUNNER_TEMP/no-gen" -DNX_RUST=OFF
+          cmake --build build
