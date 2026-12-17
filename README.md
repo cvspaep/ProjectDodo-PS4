@@ -1093,5 +1093,12 @@ menus' fonts in `assets/fonts/` keep theirs: Fredoka and Nunito are SIL OFL 1.1 
 `OFL-Nunito.txt`), Lucide's icons ISC (`LICENSE-Lucide.txt`); `runtime/src/ui/IconsLucide.h` is zlib
 (`runtime/src/ui/IconsLucide-LICENSE.txt`).
 
+**PS4 (experimental, `ps4/`, `runtime/src/platform_ps4.cpp`, `runtime/src/ps4/`).** Code adapted from other projects, each
+with its licence (texts and sources in `ps4/smw/CREDITS.md`, `ps4/smw/LICENSE`; packages carry them): the platform layer
+and build scripts from SMW (MIT); Mesa's RADV driver and its PS4 winsys `ps4/smw/port/mesa/ac_ps4_drm.c`, from Crema (MIT);
+dlmalloc (`ps4/smw/port/third_party/dlmalloc/`, public domain / CC0); the turbojpeg header (BSD-3-Clause / IJG); the
+OpenOrbis toolchain (GPL-3.0; its libraries under their own terms) and PacBrew's packages, downloaded by the scripts and
+never committed; LLVM/libc++ (Apache-2.0 with LLVM exception). No Sony library is committed, downloaded or packaged.
+
 This license covers the project's own source code only. It grants no rights to *Animal Crossing: New Horizons*,
 which is the property of Nintendo.
