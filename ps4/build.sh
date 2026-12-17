@@ -23,7 +23,12 @@ if [ ! -d "$PS4_BUILD_ROOT/build/mesa" ]; then
     rm -rf "$T"
 fi
 VKH="$PS4_BUILD_ROOT/third_party/Vulkan-Headers"
-[ -d "$VKH" ] || git clone -q --depth 1 --branch v1.4.357 https://github.com/KhronosGroup/Vulkan-Headers "$VKH"
+# v1.4.357, pinned by commit
+VKH_COMMIT=e3b1eec08173d6b825cd3ac88c885a63b621504a
+if [ ! -d "$VKH" ]; then
+    git clone -q --depth 1 --branch v1.4.357 https://github.com/KhronosGroup/Vulkan-Headers "$VKH"
+    [ "$(git -C "$VKH" rev-parse HEAD)" = "$VKH_COMMIT" ] || { echo "Vulkan-Headers: not the pinned commit" >&2; rm -rf "$VKH"; exit 1; }
+fi
 
 GEN="${1:-}"
 if [ -z "$GEN" ]; then

@@ -19,11 +19,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build tools
         run: sudo bash ps4/smw/scripts/install-build-deps.sh
-      - name: Toolchain and sysroot (pinned sources, SHA-256 checked: ps4/smw/toolchain/prepare-sysroot.sh)
-        run: bash ps4/smw/toolchain/prepare-sysroot.sh
-      - name: Build the player (no game code, as the release jobs do)
-        run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DNX_PLATFORM=ps4 \
-                -DCMAKE_TOOLCHAIN_FILE=ps4/smw/toolchain/ps4-smw.cmake \
-                -DNX_GAME=acnh -DNX_GAME_FROM_FOLDER=ON -DNX_GEN_DIR="$RUNNER_TEMP/no-gen" -DNX_RUST=OFF
-          cmake --build build
+      - name: Toolchain (PacBrew packages pinned in ps4/smw/toolchain/pacbrew.lock, SHA-256 checked)
+        run: sudo bash ps4/smw/scripts/fetch-pacbrew.sh
+      - name: Build (the SDK tarball, Vulkan-Headers commit and libc++ source are pinned in ps4/build.sh)
+        run: bash ps4/build.sh   # the player with stand-in game code, as the release jobs build it without the game
