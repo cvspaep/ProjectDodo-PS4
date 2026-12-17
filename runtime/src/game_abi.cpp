@@ -2,7 +2,10 @@
 // game folder's game/<platform>/lib<game>_game): the player holds no game code (CMakeLists.txt, docs/ANDROID.md). It
 // loads this library from the game folder and finds the modules' tables (nx_module_<name>) and these functions in it.
 #include <nx/cpu.h>
-#ifdef _WIN32
+// Windows and the PS4: the runtime's calls are handed over with nx_game_bind (a DLL, or a PRX loaded with
+// sceKernelLoadStartModule, cannot import them from the player by name).
+#if defined(_WIN32) || defined(__ORBIS__)
+#define NX_GAME_BIND 1
 #include <nx/runtime.h>
 #endif
 
@@ -10,6 +13,10 @@
 #include <cstddef>
 #include <cstring>
 #define NX_GAME_EXPORT __declspec(dllexport)
+#elif defined(__ORBIS__)
+#include <cstddef>
+#include <cstring>
+#define NX_GAME_EXPORT __attribute__((visibility("default")))
 #else
 #define NX_GAME_EXPORT __attribute__((visibility("default")))
 #endif
@@ -23,8 +30,8 @@ extern "C" NX_GAME_EXPORT [[noreturn]] void nx_game_longjmp(uint64_t buf, uint64
     throw nx::LongJmp{buf, val};
 }
 
-#ifdef _WIN32
-// Windows: a DLL cannot leave the runtime's calls (nx::call, svc, ...) for the loader to find in the player, as an
+#ifdef NX_GAME_BIND
+// Windows and the PS4: a DLL or PRX cannot leave the runtime's calls (nx::call, svc, ...) for the loader to find in the player, as an
 // ELF or Mach-O library does. They are defined here instead, through the player's functions, which it hands over
 // with nx_game_bind right after loading the library (game_folder.cpp). The order is the player's NxRuntimeApi's.
 namespace {

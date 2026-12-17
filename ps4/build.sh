@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Builds the PS4 package on Ubuntu 24.04. First, once: sudo bash ps4/smw/scripts/install-build-deps.sh
-#   ps4/build.sh                      stand-in game code (checks that the runtime builds; the pkg cannot play)
-#   ps4/build.sh /path/to/acnh/gen    code recompiled from your own copy
-# Output: ps4/out/*.pkg. A package built from real game code is for your console only: never share or upload it.
+#   ps4/build.sh                      the player alone: no game code in it (shareable). It loads the game's module
+#                                     (game/ps4-x64/acnh_game.prx) and files from the game folder: ps4/build-game-prx.sh
+#   ps4/build.sh /path/to/acnh/gen    old way: your own game code compiled into the package
+# Output: ps4/out/*.pkg. A package with game code in it is for your console only: never share or upload it.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$HERE/.."
@@ -32,8 +33,11 @@ fi
 
 GEN="${1:-}"
 if [ -z "$GEN" ]; then
-    python3 "$ROOT/tools/make_fake_gen.py" "$PS4_BUILD_ROOT/stand-in" 4
-    GEN="$PS4_BUILD_ROOT/stand-in/gen"
+    FROM_FOLDER=ON
+    GEN="$PS4_BUILD_ROOT/no-gen"; mkdir -p "$GEN"   # empty: the player alone, as the release jobs build it
+else
+    FROM_FOLDER=OFF
+    echo "NOTE: game code compiled into this package: for your own console only, never share it." >&2
 fi
 
 source "$HERE/smw/scripts/ps4-env.sh"
@@ -42,7 +46,7 @@ ps4_cmake -S "$ROOT" -B "$B" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$HERE/smw/toolchain/ps4-smw.cmake" \
     -DCMAKE_PROJECT_SwitchGamesRecomp_INCLUDE="$HERE/smw/toolchain/ps4-love-style.cmake" \
     -DPS4_PAID=0x3800000000000035 -DPS4_MESA_BUILD="$PS4_BUILD_ROOT/build/mesa" \
-    -DNX_PLATFORM=ps4 -DNX_GAME=acnh -DNX_GEN_DIR="$GEN" -DNX_VULKAN_INCLUDE="$VKH/include"
+    -DNX_PLATFORM=ps4 -DNX_GAME_FROM_FOLDER=$FROM_FOLDER -DNX_GAME=acnh -DNX_GEN_DIR="$GEN" -DNX_VULKAN_INCLUDE="$VKH/include"
 ninja -C "$B" -k 0 -j "${JOBS:-$(nproc)}"
 
 STAGE="$PS4_BUILD_ROOT/stage"
