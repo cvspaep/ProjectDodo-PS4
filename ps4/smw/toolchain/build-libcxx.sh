@@ -25,7 +25,12 @@ if [ ! -d "$SRC/libcxx" ]; then
         # PSChrome's tree already has the __FreeBSD__ -> musl rewrite below.
         [ -f "$LOCAL/.ps4-patched" ] && touch "$SRC/.ps4-patched"
     else
-        curl -L "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VER/llvm-project-$LLVM_VER.src.tar.xz"             | tar -xJ -C "$PSB/src" "llvm-project-$LLVM_VER.src/"{runtimes,libcxx,libcxxabi,libunwind,libc,cmake,llvm/cmake,llvm/utils/lit,llvm/utils/llvm-lit,third-party}
+        LLVM_SHA256=ae67086eb04bed7ca11ab880349b5f1ab6f50e1b88cda376eaf8a845b935762b  # llvm-project-21.1.6.src.tar.xz
+        T="$(mktemp -d)"
+        curl -fsSL "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VER/llvm-project-$LLVM_VER.src.tar.xz" -o "$T/llvm.tar.xz"
+        echo "$LLVM_SHA256  $T/llvm.tar.xz" | sha256sum -c - || { echo "libc++ source: checksum mismatch (LLVM_VER changed? update LLVM_SHA256)" >&2; exit 1; }
+        tar -xJf "$T/llvm.tar.xz" -C "$PSB/src" "llvm-project-$LLVM_VER.src/"{runtimes,libcxx,libcxxabi,libunwind,libc,cmake,llvm/cmake,llvm/utils/lit,llvm/utils/llvm-lit,third-party}
+        rm -rf "$T"
     fi
 fi
 # OpenOrbis pairs a FreeBSD target triple with musl: make libc++ treat PS4 as
