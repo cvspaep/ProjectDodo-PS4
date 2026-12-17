@@ -860,11 +860,37 @@ elseif(NX_PLATFORM STREQUAL "ps4")
     # Guest threads take a 64 MiB slot of the port's lazily committed stack area (thread_stack.h's default).
     target_compile_definitions(${NX_GAME} PRIVATE NX_DEFAULT_THREAD_STACK_KIB=65536)
     target_compile_options(${NX_GAME} PRIVATE -fvisibility=hidden -ffp-contract=off)
-    target_link_libraries(${NX_GAME} PRIVATE game_main game_sdk game_subsdk0)
     ps4_link_mesa(${NX_GAME})
     target_link_libraries(${NX_GAME} PRIVATE ${PS4_SYSROOT}/lib/libnfs.a ${PS4_SYSROOT}/lib/libsmb2.a
         ${PS4_SYSROOT}/lib/libz.a SceSysmodule SceSystemService SceUserService SceVideoOut SceAudioOut ScePad SceNet)
     ps4_add_eboot(${NX_GAME})
+    if(NX_GAME_FROM_FOLDER)
+        # The player holds no game code: it loads game/ps4-x64/<game>_game.prx from the game folder (runtime/src/ps4/
+        # ps4_game_folder.cpp), which the player hands its runtime calls to (game_abi.cpp: nx_game_bind).
+        target_sources(${NX_GAME} PRIVATE runtime/src/ps4/ps4_game_folder.cpp)
+        target_compile_definitions(${NX_GAME} PRIVATE NX_GAME_DYNAMIC NX_GAME_ABI="${NX_GAME_ABI}")
+        # The module itself, from the generated code (ps4/build-game-prx.sh: -DNX_GEN_DIR=<game folder>/gen). Built on
+        # the player's own computer and never packaged or shared.
+        if(NX_GAME_LIBS)
+            add_library(${NX_GAME}_game SHARED runtime/src/game_abi.cpp)
+            target_include_directories(${NX_GAME}_game PRIVATE runtime/include)
+            target_compile_options(${NX_GAME}_game PRIVATE -fvisibility=hidden -ffp-contract=off)
+            target_compile_definitions(${NX_GAME}_game PRIVATE NX_GAME_ABI="${NX_GAME_ABI}")
+            target_link_libraries(${NX_GAME}_game PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,${NX_GAME_LIBS}>")
+            set(prx_dir ${CMAKE_CURRENT_BINARY_DIR}/${NX_GAME}_prx)
+            add_custom_command(
+                OUTPUT ${prx_dir}/${NX_GAME}_game.prx
+                COMMAND ${CMAKE_COMMAND} -E make_directory ${prx_dir}
+                COMMAND ${CMAKE_COMMAND} -E env OO_PS4_TOOLCHAIN=${OPENORBIS}
+                    ${OPENORBIS}/bin/create-fself${CMAKE_HOST_EXECUTABLE_SUFFIX} -in=$<TARGET_FILE:${NX_GAME}_game>
+                    -out=${prx_dir}/${NX_GAME}_game.oelf --lib=${prx_dir}/${NX_GAME}_game.prx
+                    --paid ${PS4_PAID} --authinfo ${PS4_AUTH_INFO}
+                DEPENDS ${NX_GAME}_game VERBATIM)
+            add_custom_target(${NX_GAME}_prx ALL DEPENDS ${prx_dir}/${NX_GAME}_game.prx)
+        endif()
+    else()
+        target_link_libraries(${NX_GAME} PRIVATE ${NX_GAME_LIBS})
+    endif()
 elseif(UNIX)
     # Linux: SDL3 (window, input, audio) and the system Vulkan loader, as on macOS. SDL3 from the distribution or a
     # local build (-DCMAKE_PREFIX_PATH=<its install prefix>).
