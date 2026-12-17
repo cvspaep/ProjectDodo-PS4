@@ -82,7 +82,7 @@ if(NX_PLATFORM STREQUAL "ps4")
     # and there is no Rust target for the toolchain.
     set(NX_X86_LEVEL "v2" CACHE STRING "x86-64 level of the player and the game's code: v3 or v2" FORCE)
     set(NX_RUST OFF CACHE BOOL "Build the Rust pieces (rust/dodo_rs) into the player" FORCE)
-    message(FATAL_ERROR "NX_PLATFORM=ps4: the PS4 platform files are not in this tree yet (docs/PORTING.md, \"PS4\")")
+    # The toolchain file (ps4/smw/toolchain/ps4-smw.cmake) provides PS4_RUNTIME_SOURCES, ps4_link_mesa and ps4_add_eboot.
 elseif(NOT NX_PLATFORM STREQUAL "")
     message(FATAL_ERROR "NX_PLATFORM: no platform named \"${NX_PLATFORM}\" (ps4, or empty for the others)")
 endif()
@@ -598,6 +598,9 @@ foreach(mod ${NX_MODULES})
                                         PROPERTIES COMPILE_OPTIONS -fvisibility=default)
         endif()
     # A console's flags for the game's code (NX_PLATFORM, above) go here, before elseif(UNIX): docs/PORTING.md.
+    elseif(NX_PLATFORM STREQUAL "ps4")
+        # AMD Jaguar (-march=btver2 from the toolchain): AVX but no AVX2/FMA; no FMA contraction, as on Linux.
+        target_compile_options(game_${mod} PRIVATE -O2 -fvisibility=hidden -ffp-contract=off)
     elseif(UNIX)
         # Linux x86-64: AVX2/FMA/BMI as the Windows build (/arch:AVX2), or x86-64-v2 (NX_X86_LEVEL); no FMA
         # contraction, so a guest fmul + fadd rounds twice, as on the Switch.
@@ -847,6 +850,21 @@ elseif(APPLE)
     # The executable loads near 0x1_0000_0000, below the guest ranges (0x40_0000_0000 and up). The game runs on its
     # own thread with a 64 MiB stack (platform_mac.cpp), so the main thread's stack size does not matter.
 # A console's branch (NX_PLATFORM, above) goes here, before elseif(UNIX): docs/PORTING.md.
+elseif(NX_PLATFORM STREQUAL "ps4")
+    # PS4 homebrew (experimental): RADV on GNM linked in, presenting through VideoOut (runtime/src/ps4/ps4_vk_wsi.cpp),
+    # ScePad, sceAudioOut. -> <build>/<game>_eboot/eboot.bin
+    add_executable(${NX_GAME} ${NX_RUNTIME_SOURCES} runtime/src/platform_ps4.cpp runtime/src/memguard_ps4.cpp
+        runtime/src/ps4/ps4_vk_wsi.cpp runtime/src/ps4/ps4_boot_screen.cpp runtime/src/ps4/ps4_boot_draw.cpp
+        runtime/src/ps4/ps4_menu.cpp runtime/src/ui/i18n.cpp ${PS4_RUNTIME_SOURCES})
+    target_include_directories(${NX_GAME} PRIVATE runtime/include runtime/src "${NX_GAME_DIR}" "${NX_VULKAN_INCLUDE}")
+    # Guest threads take a 64 MiB slot of the port's lazily committed stack area (thread_stack.h's default).
+    target_compile_definitions(${NX_GAME} PRIVATE NX_DEFAULT_THREAD_STACK_KIB=65536)
+    target_compile_options(${NX_GAME} PRIVATE -fvisibility=hidden -ffp-contract=off)
+    target_link_libraries(${NX_GAME} PRIVATE game_main game_sdk game_subsdk0)
+    ps4_link_mesa(${NX_GAME})
+    target_link_libraries(${NX_GAME} PRIVATE ${PS4_SYSROOT}/lib/libnfs.a ${PS4_SYSROOT}/lib/libsmb2.a
+        ${PS4_SYSROOT}/lib/libz.a SceSysmodule SceSystemService SceUserService SceVideoOut SceAudioOut ScePad SceNet)
+    ps4_add_eboot(${NX_GAME})
 elseif(UNIX)
     # Linux: SDL3 (window, input, audio) and the system Vulkan loader, as on macOS. SDL3 from the distribution or a
     # local build (-DCMAKE_PREFIX_PATH=<its install prefix>).
