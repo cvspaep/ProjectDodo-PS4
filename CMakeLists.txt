@@ -82,7 +82,7 @@ if(NX_PLATFORM STREQUAL "ps4")
     # and there is no Rust target for the toolchain.
     set(NX_X86_LEVEL "v2" CACHE STRING "x86-64 level of the player and the game's code: v3 or v2" FORCE)
     set(NX_RUST OFF CACHE BOOL "Build the Rust pieces (rust/dodo_rs) into the player" FORCE)
-    message(FATAL_ERROR "NX_PLATFORM=ps4: the PS4 platform files are not in this tree yet (docs/PORTING.md, \"PS4\")")
+    set(NX_PS4 ON)  # the PS4 targets below (ps4/smw/toolchain provides PS4_RUNTIME_SOURCES, ps4_link_mesa, ps4_add_eboot)
 elseif(NOT NX_PLATFORM STREQUAL "")
     message(FATAL_ERROR "NX_PLATFORM: no platform named \"${NX_PLATFORM}\" (ps4, or empty for the others)")
 endif()
