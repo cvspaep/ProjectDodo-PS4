@@ -24,6 +24,7 @@ void ps4_boot_trace(const char* line);
 }
 
 namespace nx::nvn {
+void gpu_memory_report(char* out, size_t size);  // nvn_residency.cpp
 
 }
 
@@ -85,7 +86,7 @@ void start_memory_guard() {
                     (unsigned long long)ps4_lazy_blocks(), double(f) / kMiB, double(t) / kMiB,
                     double(flex) / kMiB, low ? " - LOW" : "");
                 char gpu[300];
-                gpu[0] = 0;
+                nx::nvn::gpu_memory_report(gpu, sizeof gpu);
                 log("memory: %s", gpu);
             }
             if (uint64_t failed = ps4_lazy_failed())
