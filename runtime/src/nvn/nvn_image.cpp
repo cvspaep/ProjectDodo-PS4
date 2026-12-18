@@ -153,6 +153,7 @@ bool keep_targets() {
 // another of its type is empty too: one stays for the next scene's textures.
 void image_memory_free(GpuImage& img) {
     if (!img.memory) return;
+    if (img.bytes) image_memory_add(-int64_t(img.bytes)), img.bytes = 0;
     if (!img.block_size) {
         p_vkFreeMemory(vk_device(), img.memory, nullptr);
         img.memory = VK_NULL_HANDLE;
@@ -379,8 +380,15 @@ GpuImage* image_of(uint64_t guest) {
         VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
         ai.allocationSize = req.size;
         ai.memoryTypeIndex = type;
-        if (!check(p_vkAllocateMemory(vk_device(), &ai, nullptr, &img->memory), "vkAllocateMemory")) return nullptr;
+        if (!check(p_vkAllocateMemory(vk_device(), &ai, nullptr, &img->memory), "vkAllocateMemory")) {
+            p_vkDestroyImage(vk_device(), img->image, nullptr);  // (was kept: one VkImage lost per failure)
+            img->image = VK_NULL_HANDLE;
+            residency_alloc_failed();  // textures not drawn for a while make room before the next submit
+            return nullptr;
+        }
     }
+    img->bytes = req.size;
+    image_memory_add(int64_t(req.size));
     img->block_offset = offset;
     p_vkBindImageMemory(vk_device(), img->image, img->memory, offset);
     constexpr VkComponentSwizzle kSwizzle[] = {VK_COMPONENT_SWIZZLE_ZERO, VK_COMPONENT_SWIZZLE_ONE, VK_COMPONENT_SWIZZLE_R,
