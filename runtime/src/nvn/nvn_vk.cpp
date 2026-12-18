@@ -1030,6 +1030,7 @@ void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_
     } else if (pipelined()) {  // what the retired submits were the last to use (they free nothing themselves)
         free_retired_images(frame_completed());
     }
+    residency_tick();  // direct memory low (PS4): images of textures not drawn for a while go (nvn_residency.cpp)
     if (!begin(true)) return;
     VkDeferScope defer;  // the replay's Vulkan calls on the recorder thread (nvn_vk_defer.cpp), drained by the end
     draw_begin_submit();
