@@ -270,6 +270,7 @@ void dumpJitCode() {
 std::atomic<bool> g_sampler_on{false};
 
 extern "C" void ps4_diag_thread_priority();
+extern "C" int __real_pthread_create(pthread_t*, const pthread_attr_t*, void* (*)(void*), void*);
 
 void* samplerThread(void*) {
     ps4_diag_thread_priority();
@@ -293,6 +294,15 @@ void* samplerThread(void*) {
             pthread_kill(g_threads[i].thread.load(std::memory_order_relaxed), kSigProf);
         if (now() - window_start >= 10.0) {
             writeModuleList(fd);
+            {   // one line per window, even with no samples: proves the sampler lives, and says what it sampled
+                char line[160];
+                int len = snprintf(line, sizeof(line), "window t=%.0f s: %d thread(s):", now() - start, threads);
+                for (int i = 0; i < threads && len < 140; i++)
+                    len += snprintf(line + len, sizeof(line) - len, " %s=%d", g_threads[i].name ? g_threads[i].name : "?",
+                                    g_threads[i].count.load(std::memory_order_relaxed));
+                snprintf(line + len, sizeof(line) - len, "\n");
+                writeLine(fd, line);
+            }
             for (int i = 0; i < threads; i++)
                 report(fd, g_threads[i], window_start - start);
             window_start = now();
@@ -658,7 +668,9 @@ extern "C" void ps4_sampler_start() {
     sigaction(kSigProf, &action, nullptr);
 
     pthread_t thread;
-    if (pthread_create(&thread, nullptr, samplerThread, nullptr) == 0)
+    // The system's pthread_create, like the hang watcher (heartbeat.log kept running for minutes on the island): a thread
+    // made through the wrap lived for one 10 s window only (samples.log held two module lists and no samples).
+    if (__real_pthread_create(&thread, nullptr, samplerThread, nullptr) == 0)
         ps4_boot_trace("sampler: started, writing /data/ProjectDodo/samples.log every 10 s");
 }
 
