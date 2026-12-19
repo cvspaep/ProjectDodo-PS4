@@ -4,6 +4,8 @@
 #include <cstring>
 #include <unordered_map>
 
+#include "quarter_scale.h"
+
 #include "nvn_pipeline.h"
 
 namespace nx::nvn {
@@ -41,6 +43,16 @@ float forced_anisotropy() {
     return v;
 }
 
+// NX_TEXTURE_SCALE = 0.25 .. 0.75 (steps of 0.25): the world's textures are read from a smaller mip level, as if they were
+// that fraction of their size (0.5: the second level, 0.25: the third). The UI, text and unmipped samplers keep theirs.
+float texture_min_lod() {
+    static const float v = [] {
+        const float s = quarter_scale("NX_TEXTURE_SCALE", 1.0f);
+        return s >= 1.0f ? 0.0f : std::log2(1.0f / s);
+    }();
+    return v;
+}
+
 VkSampler sampler_for(const SamplerInfo& s, bool shadow) {
     // Asked per texture binding of every draw: the key is the state's bytes and the flag (what the std::string key
     // of before held, compared the same way), hashed; no allocation on a hit.
@@ -72,6 +84,10 @@ VkSampler sampler_for(const SamplerInfo& s, bool shadow) {
     // sampler return 0 (all text invisible).
     ci.minLod = m <= 1 ? 0.0f : std::max(0.0f, s.lod_min);
     ci.maxLod = m <= 1 ? 0.25f : std::max(ci.minLod, s.lod_max);  // no mipmapping: level 0 only
+    if (m == 5 && !shadow && texture_min_lod() > 0.0f) {
+        ci.minLod = std::max(ci.minLod, texture_min_lod());
+        ci.maxLod = std::max(ci.maxLod, ci.minLod);
+    }
     float aniso = s.max_anisotropy;
     if (m == 5 && !shadow && s.mag_filter == 1) aniso = std::max(aniso, forced_anisotropy());
     ci.anisotropyEnable = aniso > 1.0f;
