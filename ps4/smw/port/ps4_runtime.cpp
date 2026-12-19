@@ -740,6 +740,13 @@ extern "C" void ps4_boost_thread() {
     scePthreadSetprio(scePthreadSelf(), 650);
 }
 
+// The diagnostics (sampler, hang watcher) must run when the game's threads (650) keep every core busy: a lower
+// number is a higher priority, and a thread at the default 700 got no time at all on the island (samples.log held
+// only its first 10 s window).
+extern "C" void ps4_diag_thread_priority() {
+    scePthreadSetprio(scePthreadSelf(), 500);
+}
+
 int __wrap_pthread_create(pthread_t* thread, const pthread_attr_t* attr, void* (*start)(void*), void* arg) {
     // the stack: at least kMinThreadStack
     pthread_attr_t local;

@@ -269,7 +269,10 @@ void dumpJitCode() {
 
 std::atomic<bool> g_sampler_on{false};
 
+extern "C" void ps4_diag_thread_priority();
+
 void* samplerThread(void*) {
+    ps4_diag_thread_priority();
     const int fd = open("/data/ProjectDodo/samples.log", O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0)
         return nullptr;
