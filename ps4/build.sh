@@ -45,6 +45,8 @@ rm -rf "$STAGE" "$HERE/out"
 mkdir -p "$STAGE/sce_sys" "$HERE/out"
 cp "$B/acnh_eboot/eboot.bin" "$STAGE/"
 cp "$HERE/sce_sys/icon0.png" "$STAGE/sce_sys/"
+# the boot screen and quick menu pictures (tools/ps4/make_boot_assets.py of the original project): -> /app0/boot
+[ -z "${DODO_BOOT_DIR:-}" ] || { mkdir -p "$STAGE/boot" && cp "$DODO_BOOT_DIR"/*.rgba "$DODO_BOOT_DIR"/*.bin "$STAGE/boot/"; }
 echo 00.01 > "$STAGE/version.txt"
 SFO_STYLE=plain NO_RIGHT_SPRX=1 DOLPHIN_PS4_MODULES_DIR=/nonexistent \
     bash "$HERE/smw/scripts/make-pkg.sh" "$STAGE" DODO00001 "Project Dodo" 00.01 PROJECTDODO "$HERE/out"
