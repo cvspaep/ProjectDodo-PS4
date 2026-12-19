@@ -126,3 +126,17 @@ One `NX_<KEY>=<value>` per line, `#` starts a comment. The runtime's `NX_*` swit
 | `heartbeat.log` | One line per second: frame count and stall timing |
 | `hang.log` | Thread stacks when frames stop |
 | `samples.log` | CPU samples, only if `profile.txt` exists |
+
+## Quality options (config.txt)
+
+All are read from `/data/ProjectDodo/config.txt` as `NAME=value`. Scales are rounded to steps of 0.25.
+
+| Option | Values | Effect |
+|---|---|---|
+| `NX_RENDER_SCALE` | 0.25 .. 2 | the game's render size, as a fraction of 1920x1080 (`NX_RENDER_RES=WxH` wins when set) |
+| `NX_SHADOW_SCALE` | 0.25 .. 1 | the shadow maps at that fraction of the game's size (`NX_SHADOWS=off` still skips them) |
+| `NX_TEXTURE_SCALE` | 0.25 .. 1 | the world's textures read from a smaller mip level (0.5: second level, 0.25: third) |
+| `NX_ANISOTROPY` | 2, 4, 8, 16 | anisotropic filtering (off by default) |
+| `NX_DRAW_MERGE` | 1 | runs of similar draws become one instanced draw: fewer commands for the replay thread (experimental on the PS4) |
+
+Render distance and polygon count have no setting: the game decides them in its own code, and the runtime has no hook there yet.

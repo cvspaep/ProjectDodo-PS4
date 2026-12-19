@@ -1,3 +1,4 @@
+#include "quarter_scale.h"
 #include "nvn_ultrawide.h"
 
 #include <algorithm>
@@ -26,6 +27,12 @@
 #include "platform.h"
 
 namespace nx::nvn {
+
+// The shadow maps' size against the game's: NX_SHADOW_SCALE (0.25 .. 1, steps of 0.25), else half (video.shadows = low).
+float shadow_scale() {
+    static const float v = quarter_scale("NX_SHADOW_SCALE", 0.5f);
+    return v;
+}
 
 namespace {
 
@@ -283,7 +290,10 @@ Shadows shadows_quality() {
         const Shadows q = v == "low" ? Shadows::Low
                           : v == "0" || v == "off" || v == "false" || v == "no" ? Shadows::Off
                                                                                : Shadows::On;
-        c = now << 2 | uint64_t(q);
+        // NX_SHADOW_SCALE=0.25 .. 0.75 (steps of 0.25): the shadow maps at that fraction of the game's size, like "low"
+        // but freely chosen; with shadows off it changes nothing.
+        const Shadows q2 = q == Shadows::On && quarter_scale("NX_SHADOW_SCALE", 1.0f) < 1.0f ? Shadows::Low : q;
+        c = now << 2 | uint64_t(q2);
         cached.store(c, std::memory_order_relaxed);
     }
     return Shadows(c & 3);
@@ -342,7 +352,8 @@ bool uw_shadow_texture(Texture& t) {
 void uw_resize(Texture& t) {
     if (!t.uw) return;
     if (t.shadow) {  // half the game's size whatever the screen scale (uw_shadow_texture)
-        t.width = std::max(1u, t.base_w / 2), t.height = std::max(1u, t.base_h / 2);
+        const float f = shadow_scale();
+        t.width = std::max(1u, uint32_t(t.base_w * f)), t.height = std::max(1u, uint32_t(t.base_h * f));
         t.uw_gen = g_gen.load();
         return;
     }

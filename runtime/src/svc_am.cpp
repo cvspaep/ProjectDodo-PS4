@@ -5,6 +5,7 @@
 
 #include "config.h"
 #include "ipc.h"
+#include "quarter_scale.h"
 #include "language.h"
 #include "users.h"
 
@@ -71,6 +72,9 @@ std::shared_ptr<Service> common_state_getter() {
             uint32_t w = hh ? 1280 : 1920, h = hh ? 720 : 1080, rw = 0, rh = 0;
             if (const char* e = std::getenv("NX_RENDER_RES"); e && std::sscanf(e, "%ux%u", &rw, &rh) == 2 && rw >= 320 && rh >= 180)
                 w = rw, h = rh;
+            // NX_RENDER_SCALE=0.25 .. 2 (steps of 0.25) of the docked 1920x1080 (1280x720 handheld), unless NX_RENDER_RES is set
+            else if (const float k = quarter_scale("NX_RENDER_SCALE", 1.0f, 0.25f, 2.0f); k != 1.0f)
+                w = std::max(320u, uint32_t(w * k) & ~1u), h = std::max(180u, uint32_t(h * k) & ~1u);
             return std::pair<uint32_t, uint32_t>{w, h};
         }();
         s.cmds[60] = [](IpcCtx& c) {  // GetDefaultDisplayResolution
