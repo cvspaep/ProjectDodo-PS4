@@ -292,6 +292,7 @@ extern "C" void ps4_boot_trace(const char* stage) {
 }
 
 // The network game library's /net paths (ps4_netfs.cpp); everything else as before.
+extern "C" void ps4_diag_thread_priority();
 extern "C" int __real_open(const char* path, int flags, ...);
 extern "C" int __real_close(int fd);
 extern "C" int ps4_netfs_is_path(const char* path);
@@ -338,6 +339,7 @@ uint64_t monotonicMs() {
 }
 
 void* hangWatcher(void*) {
+    ps4_diag_thread_priority();
     const int fd = __real_open("/data/ProjectDodo/heartbeat.log", O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0)
         return nullptr;
