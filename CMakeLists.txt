@@ -862,6 +862,9 @@ elseif(NX_PLATFORM STREQUAL "ps4")
     target_compile_definitions(${NX_GAME} PRIVATE NX_DEFAULT_THREAD_STACK_KIB=65536)
     target_compile_options(${NX_GAME} PRIVATE -fvisibility=hidden -ffp-contract=off)
     target_link_libraries(${NX_GAME} PRIVATE game_main game_sdk game_subsdk0)
+    # The game's code calls nx_fma/nx_fmaf (x86-64-v2, above) instead of the C library's fma: that was 36% of the busy CPU
+    # time on the island (the Jaguar has no FMA instruction).
+    nx_add_soft_fma(${NX_GAME})
     ps4_link_mesa(${NX_GAME})
     target_link_libraries(${NX_GAME} PRIVATE ${PS4_SYSROOT}/lib/libnfs.a ${PS4_SYSROOT}/lib/libsmb2.a
         ${PS4_SYSROOT}/lib/libz.a SceSysmodule SceSystemService SceUserService SceVideoOut SceAudioOut ScePad SceNet)
