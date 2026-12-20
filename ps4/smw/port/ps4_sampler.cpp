@@ -290,6 +290,19 @@ std::atomic<bool> g_sampler_on{false};
 extern "C" void ps4_diag_thread_priority();
 extern "C" int __real_pthread_create(pthread_t*, const pthread_attr_t*, void* (*)(void*), void*);
 
+// profile.txt holding the word "all" asks for the all-thread rotation (100 signals a second).
+bool wantAllThreads() {
+    static const bool all = [] {
+        char text[64] = {};
+        const int fd = open("/data/ProjectDodo/profile.txt", O_RDONLY);
+        if (fd < 0) return false;
+        const ssize_t n = read(fd, text, sizeof(text) - 1);
+        close(fd);
+        return n > 0 && strstr(text, "all") != nullptr;
+    }();
+    return all;
+}
+
 void* samplerThread(void*) {
     ps4_diag_thread_priority();
     const int fd = open("/data/ProjectDodo/samples.log", O_WRONLY | O_CREAT | O_TRUNC, 0666);
@@ -310,7 +323,10 @@ void* samplerThread(void*) {
         const int threads = g_thread_count.load(std::memory_order_acquire);
         for (int i = 0; i < threads; i++)
             pthread_kill(g_threads[i].thread.load(std::memory_order_relaxed), kSigProf);
-        if (threads == 0) {
+        // All-thread mode only when profile.txt says "all": each signal wakes a thread that sleeps in the kernel (98% of
+        // the samples of a 20 minute run were threads waiting), and the game froze once with it running.
+        static int s_tick = 0;
+        if (threads == 0 && wantAllThreads() && ++s_tick % 10 == 0) {
             g_all_on.store(true, std::memory_order_relaxed);
             static int s_next = 0;
             const int watched = watchedCount();

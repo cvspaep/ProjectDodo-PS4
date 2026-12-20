@@ -149,12 +149,21 @@ static bool deferred_wakes_on() {
 // Wait (with g_k held) until `self->wake` or timeout (ns, <0 = forever). Returns false on timeout.
 static bool block(std::unique_lock<std::recursive_mutex>& lk, KThread* self, int64_t timeout_ns) {
     if (t_wakes) t_wakes->flush();
+    // The wait looks at `wake` again at least every 200 ms. A notify that never arrives (the PS4 froze with a thread
+    // that held the mutex it was handed, `wake` set, and nobody left to notify it: the main thread then waited for that
+    // mutex for good) now costs 200 ms instead of the whole game.
+    constexpr auto kSlice = std::chrono::milliseconds(200);
     if (timeout_ns < 0) {
-        self->cv.wait(lk, [&] { return self->wake; });
+        while (!self->wake) self->cv.wait_for(lk, kSlice);
         return true;
     }
     auto until = std::chrono::steady_clock::now() + std::chrono::nanoseconds(timeout_ns);
-    return self->cv.wait_until(lk, until, [&] { return self->wake; });
+    while (!self->wake) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= until) return false;
+        self->cv.wait_until(lk, std::min(until, now + kSlice));
+    }
+    return true;
 }
 
 // Wake a blocked thread (with g_k held).
