@@ -51,6 +51,14 @@ struct ThreadSamples {
 
 ThreadSamples g_threads[kMaxThreads];
 std::atomic<int> g_thread_count{0};
+// No thread registered itself (place_frame_thread is not called in this tree): every watched thread is signalled in
+// turn, one per tick, and what a busy one was running goes into this shared bucket. A thread that is waiting in the
+// kernel doesn't answer, so the samples are the busy threads' (the 22 s hang dump showed the same: only the running
+// threads answer).
+ThreadSamples g_all;
+std::atomic<bool> g_all_on{false};
+int watchedCount();
+pthread_t watchedThread(int index);
 
 void profHandler(int, siginfo_t*, void* context) {
     const pthread_t self = pthread_self();
@@ -73,6 +81,16 @@ void profHandler(int, siginfo_t*, void* context) {
             t.count.store(n + 1, std::memory_order_release);
         }
         return;
+    }
+    if (!g_all_on.load(std::memory_order_relaxed))
+        return;
+    const auto* regs = reinterpret_cast<const uint64_t*>(static_cast<char*>(context) + kMcontextOffset);
+    const int n = g_all.count.fetch_add(1, std::memory_order_acq_rel);
+    if (n < kMaxSamples) {
+        uint64_t sample = regs[kRipIndex];
+        if (sample >= kSystemLibs && sample < 2 * kSystemLibs)
+            sample |= kCallerTag;
+        g_all.samples[n] = sample;
     }
 }
 
@@ -292,6 +310,16 @@ void* samplerThread(void*) {
         const int threads = g_thread_count.load(std::memory_order_acquire);
         for (int i = 0; i < threads; i++)
             pthread_kill(g_threads[i].thread.load(std::memory_order_relaxed), kSigProf);
+        if (threads == 0) {
+            g_all_on.store(true, std::memory_order_relaxed);
+            static int s_next = 0;
+            const int watched = watchedCount();
+            if (watched > 0) {
+                const pthread_t target = watchedThread(s_next++ % watched);
+                if (target)
+                    pthread_kill(target, kSigProf);
+            }
+        }
         if (now() - window_start >= 10.0) {
             writeModuleList(fd);
             {   // one line per window, even with no samples: proves the sampler lives, and says what it sampled
@@ -300,11 +328,18 @@ void* samplerThread(void*) {
                 for (int i = 0; i < threads && len < 140; i++)
                     len += snprintf(line + len, sizeof(line) - len, " %s=%d", g_threads[i].name ? g_threads[i].name : "?",
                                     g_threads[i].count.load(std::memory_order_relaxed));
+                if (threads == 0)
+                    len += snprintf(line + len, sizeof(line) - len, " all watched threads (%d): %d samples",
+                                    watchedCount(), std::min(g_all.count.load(std::memory_order_relaxed), kMaxSamples));
                 snprintf(line + len, sizeof(line) - len, "\n");
                 writeLine(fd, line);
             }
             for (int i = 0; i < threads; i++)
                 report(fd, g_threads[i], window_start - start);
+            if (threads == 0) {
+                g_all.name = "busy threads";
+                report(fd, g_all, window_start - start);
+            }
             window_start = now();
             if (window_start - last_dump >= 60.0 && ps4_profile_guest_ram) {  // Dolphin's JIT and MEM1 (not SMW)
                 dumpJitCode();
@@ -351,6 +386,9 @@ struct WatchedThread {
 };
 WatchedThread g_watched[kMaxWatched];
 std::atomic<int> g_watched_count{0};
+
+int watchedCount() { return std::min(g_watched_count.load(std::memory_order_acquire), kMaxWatched); }
+pthread_t watchedThread(int index) { return g_watched[index].thread.load(std::memory_order_relaxed); }
 
 void dumpHandler(int, siginfo_t*, void* context) {
     const pthread_t self = pthread_self();
