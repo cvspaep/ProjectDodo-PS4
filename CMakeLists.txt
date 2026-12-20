@@ -113,7 +113,9 @@ endfunction()
 # code (nx_use_soft_fma), has it call nx_fma and nx_fmaf, which what it is linked into carries (nx_add_soft_fma): it
 # does not link without them.
 function(nx_use_soft_fma target)
-    if(NX_X86_LEVEL STREQUAL "v2" AND NOT ANDROID AND NOT APPLE)
+    # The PS4's Jaguar cores (btver2: AVX, no FMA) are v2 in this respect, whatever NX_X86_LEVEL says: the C library's
+    # fma/fmaf were 36% of the busy CPU time on the island (samples.log: fmaf 26%, its normalize() 10%).
+    if((NX_X86_LEVEL STREQUAL "v2" OR NX_PS4) AND NOT ANDROID AND NOT APPLE)
         set(header "${CMAKE_SOURCE_DIR}/prepare/gamelib/soft_fma.h")
         if(MSVC)
             target_compile_options(${target} PRIVATE "/FI${header}")
@@ -123,9 +125,11 @@ function(nx_use_soft_fma target)
     endif()
 endfunction()
 function(nx_add_soft_fma target)
-    if(NX_X86_LEVEL STREQUAL "v2")
+    if(NX_X86_LEVEL STREQUAL "v2" OR NX_PS4)
         add_library(${target}_soft_fma OBJECT prepare/gamelib/soft_fma.c)
-        if(MSVC)
+        if(NX_PS4)
+            target_compile_options(${target}_soft_fma PRIVATE -ffp-contract=off -fPIC)  # the toolchain's -march=btver2
+        elseif(MSVC)
             target_compile_options(${target}_soft_fma PRIVATE /clang:-march=${NX_X86_MARCH} /clang:-ffp-contract=off)
         else()
             target_compile_options(${target}_soft_fma PRIVATE -march=${NX_X86_MARCH} -ffp-contract=off -fPIC)
@@ -569,6 +573,7 @@ if(NX_PS4)
     target_include_directories(${NX_GAME} PRIVATE runtime/include runtime/src "${NX_GAME_DIR}" "${NX_VULKAN_INCLUDE}")
     target_compile_options(${NX_GAME} PRIVATE -fvisibility=hidden -ffp-contract=off)
     target_link_libraries(${NX_GAME} PRIVATE game_main game_sdk game_subsdk0)
+    nx_add_soft_fma(${NX_GAME})  # nx_fma / nx_fmaf, which the game's code calls (nx_use_soft_fma)
     ps4_link_mesa(${NX_GAME})
     # The network library's shares (port/ps4_netfs.cpp, inert unless a /net path is opened) and the system libraries.
     target_link_libraries(${NX_GAME} PRIVATE ${PS4_SYSROOT}/lib/libnfs.a ${PS4_SYSROOT}/lib/libsmb2.a
