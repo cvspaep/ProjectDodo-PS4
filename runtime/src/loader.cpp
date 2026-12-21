@@ -427,11 +427,13 @@ inline void call_thunk(CPU& c, const Thunk& th) {
         call_thunk(c, g_thunks[thunk / 16]);
         return;
     }
-    // The overrides are module addresses, never thunks.
-    if (auto it = hle_call_overrides().find(t); it != hle_call_overrides().end()) {
-        it->second(c);
-        return;
-    }
+    // The overrides are module addresses, never thunks. Every miss of the cache came through this hash lookup; most builds
+    // have no override at all.
+    if (auto& ov = hle_call_overrides(); !ov.empty())
+        if (auto it = ov.find(t); it != ov.end()) {
+            it->second(c);
+            return;
+        }
     for (size_t k = 0; k < g_fast_count; k++) {
         const FastModule& m = g_fast[k];
         uint64_t off = t - m.base;
