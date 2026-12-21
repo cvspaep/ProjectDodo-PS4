@@ -57,8 +57,15 @@ std::atomic<int> g_thread_count{0};
 // threads answer).
 ThreadSamples g_all;
 std::atomic<bool> g_all_on{false};
+// Which watched thread the handler runs on, and how many of its samples were code that was running (the program's
+// or generated code) rather than a wait in the kernel: the rotation then favours those threads.
+thread_local int t_watch_index = -1;
+std::atomic<int> g_running_hits[96];
+int g_hot[8];
+int g_hot_count = 0;
 int watchedCount();
 pthread_t watchedThread(int index);
+const char* watchedName(int index);
 
 void profHandler(int, siginfo_t*, void* context) {
     const pthread_t self = pthread_self();
@@ -91,6 +98,8 @@ void profHandler(int, siginfo_t*, void* context) {
         if (sample >= kSystemLibs && sample < 2 * kSystemLibs)
             sample |= kCallerTag;
         g_all.samples[n] = sample;
+        if (sample < kSystemLibs && t_watch_index >= 0 && t_watch_index < 96)
+            g_running_hits[t_watch_index].fetch_add(1, std::memory_order_relaxed);
     }
 }
 
@@ -326,12 +335,16 @@ void* samplerThread(void*) {
         // All-thread mode only when profile.txt says "all": each signal wakes a thread that sleeps in the kernel (98% of
         // the samples of a 20 minute run were threads waiting), and the game froze once with it running.
         static int s_tick = 0;
-        if (threads == 0 && wantAllThreads() && ++s_tick % 10 == 0) {
+        if (threads == 0 && wantAllThreads() && ++s_tick % 4 == 0) {
             g_all_on.store(true, std::memory_order_relaxed);
-            static int s_next = 0;
+            static int s_next = 0, s_hot_next = 0;
             const int watched = watchedCount();
             if (watched > 0) {
-                const pthread_t target = watchedThread(s_next++ % watched);
+                // every other signal goes to a thread that was running in the last window, the rest sweep them all
+                const bool hot = g_hot_count > 0 && (s_next & 1);
+                const int pick = hot ? g_hot[s_hot_next++ % g_hot_count] : (s_next / 2) % watched;
+                s_next++;
+                const pthread_t target = watchedThread(pick);
                 if (target)
                     pthread_kill(target, kSigProf);
             }
@@ -355,6 +368,25 @@ void* samplerThread(void*) {
             if (threads == 0) {
                 g_all.name = "busy threads";
                 report(fd, g_all, window_start - start);
+                // the threads that ran code in this window: the next window leans on them
+                g_hot_count = 0;
+                char hot[160];
+                int len = snprintf(hot, sizeof(hot), "running:");
+                for (int pass = 0; pass < 8; pass++) {
+                    int best = -1, most = 0;
+                    for (int i = 0; i < watchedCount() && i < 96; i++) {
+                        const int h = g_running_hits[i].load(std::memory_order_relaxed);
+                        if (h > most) { most = h; best = i; }
+                    }
+                    if (best < 0) break;
+                    g_hot[g_hot_count++] = best;
+                    if (len < 140)
+                        len += snprintf(hot + len, sizeof(hot) - len, " %s=%d", watchedName(best), most);
+                    g_running_hits[best].store(-1000000, std::memory_order_relaxed);  // taken
+                }
+                for (int i = 0; i < 96; i++) g_running_hits[i].store(0, std::memory_order_relaxed);
+                snprintf(hot + len, sizeof(hot) - len, "\n");
+                writeLine(fd, hot);
             }
             window_start = now();
             if (window_start - last_dump >= 60.0 && ps4_profile_guest_ram) {  // Dolphin's JIT and MEM1 (not SMW)
@@ -405,6 +437,7 @@ std::atomic<int> g_watched_count{0};
 
 int watchedCount() { return std::min(g_watched_count.load(std::memory_order_acquire), kMaxWatched); }
 pthread_t watchedThread(int index) { return g_watched[index].thread.load(std::memory_order_relaxed); }
+const char* watchedName(int index) { return g_watched[index].name; }
 
 void dumpHandler(int, siginfo_t*, void* context) {
     const pthread_t self = pthread_self();
@@ -488,6 +521,7 @@ extern "C" void ps4_watch_thread(const char* name) {
     for (int i = 0; i < std::min(g_watched_count.load(), kMaxWatched); i++) {
         if (g_watched[i].thread.load() == self) {
             // already watched (every thread is, from its start): the name it gives itself
+            t_watch_index = i;
             if (name)
                 snprintf(g_watched[i].name, sizeof(g_watched[i].name), "%s", name);
             return;
@@ -497,6 +531,7 @@ extern "C" void ps4_watch_thread(const char* name) {
     if (index >= kMaxWatched)
         return;
     snprintf(g_watched[index].name, sizeof(g_watched[index].name), "%s", name ? name : "?");
+    t_watch_index = index;
     // Up to and including this function's own return address (frame + 16): threads that register
     // first thing (e.g. the analytics reporter) sit within 256 bytes of their stack's top, and a
     // larger margin read past it. Where a thread is stuck lies deeper than this anyway.

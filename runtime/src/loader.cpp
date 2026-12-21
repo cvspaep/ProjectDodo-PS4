@@ -399,10 +399,12 @@ inline uint32_t cache_slot(uint64_t rel) {
 }
 
 [[gnu::noinline]] void call_slow(CPU& c, uint64_t t) {
-    if (auto it = hle_call_overrides().find(t); it != hle_call_overrides().end()) {
-        it->second(c);
-        return;
-    }
+    // every miss of the cache came through a hash lookup first; most builds have no override at all
+    if (auto& ov = hle_call_overrides(); !ov.empty())
+        if (auto it = ov.find(t); it != ov.end()) {
+            it->second(c);
+            return;
+        }
     for (size_t k = 0; k < g_fast_count; k++) {
         const FastModule& m = g_fast[k];
         uint64_t off = t - m.base;
