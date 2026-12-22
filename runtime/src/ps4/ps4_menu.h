@@ -37,6 +37,10 @@ bool menu_blocks_input(uint32_t ds4_buttons);
 // flipped back on screen (flip argument `flip_arg`) before it returns.
 void menu_run(const uint8_t* frame, uint32_t pitch, int video, int game_buffer, int64_t flip_arg);
 
+// main() (platform_ps4.cpp), pad open and the game not started: the menu shown when the app opens: Start game, Settings,
+// Exit (Exit does not return). Returns when the game should start (NX_PS4_STARTUP_MENU=0 skips the menu).
+void startup_menu();
+
 // The boot screen's buffers (ps4_boot_screen.cpp), which the menu draws on: null when they were not made.
 uint8_t* boot_buffer(int k);
 int boot_buffer_index(int k);

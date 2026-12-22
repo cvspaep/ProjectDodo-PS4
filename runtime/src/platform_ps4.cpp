@@ -778,7 +778,12 @@ static void sample_input() {
 namespace ps4 {
 bool menu_pad(uint32_t& buttons, uint8_t& left_y) {
     OrbisPadData d{};
-    if (g_players[0].handle < 0 || scePadReadState(g_players[0].handle, &d) != 0 || !d.connected) return false;
+    if (g_players[0].handle < 0) {  // the startup menu waits for a controller: look again now and then
+        static int tries = 0;
+        if (++tries % 30 == 0) scan_players();
+        return false;
+    }
+    if (scePadReadState(g_players[0].handle, &d) != 0 || !d.connected) return false;
     buttons = d.buttons;
     if (d.analogButtons.l2 > 48) buttons |= ORBIS_PAD_BUTTON_L2;
     if (d.analogButtons.r2 > 48) buttons |= ORBIS_PAD_BUTTON_R2;
@@ -1126,6 +1131,8 @@ int main() {
     sceUserServiceInitialize(nullptr);
     scePadInit();
     scan_players();
+
+    ps4::startup_menu();  // Start game / Settings / Exit (ps4_menu.cpp), before the game is loaded
 
     start_memory_guard();  // memguard_ps4.cpp
     trace("game thread");
