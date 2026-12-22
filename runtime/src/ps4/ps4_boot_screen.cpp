@@ -49,7 +49,8 @@ std::mutex g_video_lock;
 int g_video = -1;
 OrbisKernelEqueue g_flip_queue;
 
-std::atomic<bool> g_stop{false}, g_running{false}, g_graphics{false};
+std::atomic<bool> g_stop{false}, g_running{false}, g_graphics{false}, g_paused{false};
+std::mutex g_draw_lock;  // one picture at a time: the boot screen's, or the startup menu's
 std::atomic<uint64_t> g_bytes{0};
 std::thread g_thread;
 uint8_t* g_buffers[2] = {};  // kept after the game starts: the quick menu draws on them (ps4_menu.cpp)
@@ -81,6 +82,12 @@ void draw_loop(uint8_t* buffers[2]) {
     double shown = 0;
     int k = 0;
     for (uint64_t frame = 0; !g_stop; frame++) {
+        if (g_paused) {
+            frame = UINT64_MAX;  // the loop's increment makes it 0: each buffer gets the whole picture again
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            continue;
+        }
+        std::lock_guard draw(g_draw_lock);
         double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_start).count();
         uint64_t bytes = g_bytes.load();
         double target = std::max(double(bytes) / want_bytes, secs / want_secs);
@@ -124,6 +131,14 @@ int video_out() {
 void* video_out_flip_queue() { return &g_flip_queue; }
 uint8_t* boot_buffer(int k) { return g_registered && k >= 0 && k < 2 ? g_buffers[k] : nullptr; }
 int boot_buffer_index(int k) { return kFirstBuffer + k; }
+
+void boot_screen_pause(bool paused) {
+    if (!paused) g_start = std::chrono::steady_clock::now();  // the progress bar counts from the game's start, not the menu's
+    g_paused = paused;
+    if (paused) {
+        std::lock_guard sync(g_draw_lock);  // a picture in the middle of being drawn is finished first
+    }
+}
 
 void boot_note_bytes(uint64_t bytes) { g_bytes.fetch_add(bytes, std::memory_order_relaxed); }
 void boot_note_graphics() { g_graphics = true; }

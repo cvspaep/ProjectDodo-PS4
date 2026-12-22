@@ -5,6 +5,10 @@
 // (scripts/menu-preview.sh): no PS4 calls then.
 #include "ps4_menu.h"
 
+#include <unistd.h>
+
+#include "ps4_boot_screen.h"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -63,6 +67,13 @@ constexpr int kResCount = int(sizeof kResolutions / sizeof kResolutions[0]);
 constexpr int kResDefault = 2;  // FSR Quality (platform_ps4.cpp's default NX_RENDER_RES)
 constexpr const char* kCores[] = {"balanced", "pinned", "spread"};
 constexpr const char* kCounter[] = {"Off", "FPS", "FPS and frame time"};
+// NX_SHADOW_SCALE and NX_TEXTURE_SCALE: steps of 0.25
+constexpr const char* kScaleLabel[] = {"1/4", "1/2", "3/4", "Full"};
+constexpr const char* kScaleValue[] = {"0.25", "0.5", "0.75", "1"};
+int scale_index(const char* text) {
+    const float v = std::clamp(float(std::atof(text)), 0.25f, 1.0f);
+    return std::clamp(int(std::floor(v * 4.0f + 0.5f)) - 1, 0, 3);
+}
 
 struct Ds4 {
     const char* name;  // in config.txt and on screen
@@ -86,6 +97,9 @@ struct Settings {
     float sharp = 0.2f;     // FSR stops: 0 sharpest, 2 none
     int cores = 0;          // kCores
     int counter = 0;        // kCounter
+    int shadow = 3;         // kScaleLabel: shadow map size
+    int tex = 3;            // kScaleLabel: texture detail
+    bool merge = false;     // NX_DRAW_MERGE
     int map[kNxCount];      // kDs4 index per Switch button, -1 none
 };
 Settings g_set;
@@ -150,7 +164,7 @@ void parse_map(const char* text, int map[kNxCount]) {
 // config.txt with the menu's keys replaced (other lines, comments included, stay as they are).
 void save() {
     static const char* const kOwned[] = {"NX_RENDER_RES", "NX_HANDHELD", "NX_FSR", "NX_PS4_CORES",
-                                         "NX_PS4_MAP", "NX_PS4_FPS"};
+                                         "NX_PS4_MAP", "NX_PS4_FPS", "NX_SHADOW_SCALE", "NX_TEXTURE_SCALE", "NX_DRAW_MERGE"};
     std::vector<std::string> lines;
     if (FILE* f = std::fopen(kConfig, "r")) {
         char buf[512];
@@ -164,8 +178,6 @@ void save() {
         std::fclose(f);
     }
     const Res& r = kResolutions[g_set.res];
-    char sharp[16];
-    std::snprintf(sharp, sizeof sharp, "%.1f", double(g_set.sharp));
     if (r.value)
         lines.push_back(std::string("NX_RENDER_RES=") + r.value), lines.push_back("NX_HANDHELD=0");
     else
@@ -173,6 +185,9 @@ void save() {
     lines.push_back(std::string("NX_FSR=") + (g_set.fsr ? "1" : "0"));
     lines.push_back(std::string("NX_PS4_CORES=") + kCores[g_set.cores]);
     lines.push_back("NX_PS4_FPS=" + std::to_string(g_set.counter));
+    lines.push_back(std::string("NX_SHADOW_SCALE=") + kScaleValue[g_set.shadow]);
+    lines.push_back(std::string("NX_TEXTURE_SCALE=") + kScaleValue[g_set.tex]);
+    lines.push_back(std::string("NX_DRAW_MERGE=") + (g_set.merge ? "1" : "0"));
     lines.push_back("NX_PS4_MAP=" + map_string(g_set.map));
     std::string tmp = std::string(kConfig) + ".tmp";
     if (FILE* f = std::fopen(tmp.c_str(), "w")) {
@@ -304,7 +319,7 @@ void draw_panel(const std::string& title, const std::vector<Row>& rows, int sele
 
 // ---- the menu's pages -------------------------------------------------------------------------------------------------
 
-enum class Page { Main, Controls, Bind };
+enum class Page { Start, Main, Controls, Bind };
 
 struct Input {
     uint32_t held = 0, pressed = 0;
@@ -329,48 +344,70 @@ struct MenuState {
     int sel = 0, ctl_sel = 0, bind_target = 0;
     bool released = false;  // Bind: every button let go since the page opened
     bool done = false, restart = false, diag = false;
+    bool startup = false, start = false, quit = false;  // the menu shown when the app opens (startup_menu)
     std::string note = "* applies when the game starts again";
 };
 
 // One frame of the menu: input in, rows out.
 void menu_frame(MenuState& m, const Input& in, std::string& title, std::vector<Row>& rows, std::string& footer, int& sel) {
     rows.clear();
-    if (m.page == Page::Main) {
-        char sharp[32];
-        std::snprintf(sharp, sizeof sharp, "%.1f", double(g_set.sharp));
-        title = "SMW quick menu";
-        rows = {{"Resume", ""},
-                {"Render resolution", kResolutions[g_set.res].label, true},
-                {"Upscaling", g_set.fsr ? "FSR 1" : "Bilinear"},
-                {"FSR sharpness (0 = sharpest)", sharp},
-                {"Frame counter", kCounter[g_set.counter]},
-                {"CPU cores", kCores[g_set.cores], true},
-                {"Controls", ">"},
-                {"Capture a diagnostics frame", ""},
-                {"Restart the game now", ""}};
-        footer = "Up/Down choose  Left/Right change  Cross OK  Circle close";
+    if (m.page == Page::Start) {
+        title = "Project Dodo";
+        rows = {{"Start game", ""}, {"Settings", ">"}, {"Exit", ""}};
+        footer = "Up/Down choose  Cross OK";
+        int n = int(rows.size());
+        if (in.up) m.sel = (m.sel + n - 1) % n;
+        if (in.down) m.sel = (m.sel + 1) % n;
+        if (in.pressed & ORBIS_PAD_BUTTON_CROSS) {
+            if (m.sel == 0) m.start = m.done = true;
+            else if (m.sel == 1) m.page = Page::Main, m.sel = 0;
+            else m.quit = m.done = true;
+        }
+        sel = m.sel;
+    } else if (m.page == Page::Main) {
+        enum Act { kResume, kRes, kFsr, kShadow, kTex, kMerge, kCounter, kCores, kControls, kDiag, kRestart };
+        std::vector<Act> acts;
+        auto add = [&](Act a, Row r) { rows.push_back(std::move(r)), acts.push_back(a); };
+        title = m.startup ? "Settings" : "SMW quick menu";
+        const bool later = !m.startup;  // in the game these apply at its next start; at the start they apply at once
+        add(kResume, {m.startup ? "Back" : "Resume", ""});
+        add(kRes, {"Render resolution", kResolutions[g_set.res].label, later});
+        add(kFsr, {"Upscaling", g_set.fsr ? "FSR 1" : "Bilinear"});
+        add(kShadow, {"Shadow resolution", kScaleLabel[g_set.shadow], later});
+        add(kTex, {"Texture quality", kScaleLabel[g_set.tex], later});
+        add(kMerge, {"Merge draw calls (faster, experimental)", g_set.merge ? "On" : "Off", later});
+        add(kCounter, {"Frame counter", kCounter[g_set.counter]});
+        add(kCores, {"CPU cores", kCores[g_set.cores], true});
+        add(kControls, {"Controls", ">"});
+        if (!m.startup) {
+            add(kDiag, {"Capture a diagnostics frame", ""});
+            add(kRestart, {"Restart the game now", ""});
+        }
+        footer = m.startup ? "Up/Down choose  Left/Right change  Circle back"
+                           : "Up/Down choose  Left/Right change  Cross OK  Circle close";
         int n = int(rows.size());
         if (in.up) m.sel = (m.sel + n - 1) % n;
         if (in.down) m.sel = (m.sel + 1) % n;
         int dx = (in.pressed & ORBIS_PAD_BUTTON_RIGHT) ? 1 : (in.pressed & ORBIS_PAD_BUTTON_LEFT) ? -1 : 0;
         bool ok = in.pressed & ORBIS_PAD_BUTTON_CROSS;
         if (ok && dx == 0) dx = 1;
-        switch (m.sel) {
-            case 0: if (ok) m.done = true; break;
-            case 1: if (dx) g_set.res = (g_set.res + kResCount + dx) % kResCount; break;
-            case 2: if (dx) g_set.fsr = !g_set.fsr; break;
-            case 3:
-                if (dx) g_set.sharp = std::clamp(std::round((g_set.sharp + 0.1f * float(dx)) * 10.0f) / 10.0f, 0.0f, 2.0f);
-                break;
-            case 4: if (dx) g_set.counter = (g_set.counter + 3 + dx) % 3; break;
-            case 5: if (dx) g_set.cores = (g_set.cores + 3 + dx) % 3; break;
-            case 6: if (ok || dx > 0) m.page = Page::Controls, m.ctl_sel = 0; break;
-            case 7: if (ok) m.diag = m.done = true; break;
-            case 8: if (ok) m.restart = m.done = true; break;
+        auto leave = [&] { if (m.startup) m.page = Page::Start, m.sel = 1; else m.done = true; };
+        switch (acts[m.sel]) {
+            case kResume: if (ok) leave(); break;
+            case kRes: if (dx) g_set.res = (g_set.res + kResCount + dx) % kResCount; break;
+            case kFsr: if (dx) g_set.fsr = !g_set.fsr; break;
+            case kShadow: if (dx) g_set.shadow = std::clamp(g_set.shadow + dx, 0, 3); break;
+            case kTex: if (dx) g_set.tex = std::clamp(g_set.tex + dx, 0, 3); break;
+            case kMerge: if (dx) g_set.merge = !g_set.merge; break;
+            case kCounter: if (dx) g_set.counter = (g_set.counter + 3 + dx) % 3; break;
+            case kCores: if (dx) g_set.cores = (g_set.cores + 3 + dx) % 3; break;
+            case kControls: if (ok || dx > 0) m.page = Page::Controls, m.ctl_sel = 0; break;
+            case kDiag: if (ok) m.diag = m.done = true; break;
+            case kRestart: if (ok) m.restart = m.done = true; break;
         }
-        if (in.pressed & ORBIS_PAD_BUTTON_CIRCLE) m.done = true;
+        if (in.pressed & ORBIS_PAD_BUTTON_CIRCLE) leave();
         const uint32_t both = ORBIS_PAD_BUTTON_L3 | ORBIS_PAD_BUTTON_R3;
-        if ((in.held & both) == both && (in.pressed & both)) m.done = true;
+        if (!m.startup && (in.held & both) == both && (in.pressed & both)) m.done = true;
         sel = m.sel;
     } else if (m.page == Page::Controls) {
         title = "Controls";
@@ -443,12 +480,14 @@ void settings_load(bool cross_confirms) {
     }
     const char* f = std::getenv("NX_FSR");
     g_set.fsr = !f || f[0] == '1';
-    if (const char* s = std::getenv("NX_FSR_SHARP")) g_set.sharp = std::clamp(float(std::atof(s)), 0.0f, 2.0f);
     if (const char* c = std::getenv("NX_PS4_CORES"))
         for (int k = 0; k < 3; k++)
             if (std::strcmp(kCores[k], c) == 0) g_set.cores = k;
     if (const char* c = std::getenv("NX_PS4_FPS")) g_set.counter = std::clamp(std::atoi(c), 0, 2);
     if (const char* m = std::getenv("NX_PS4_MAP")) parse_map(m, g_set.map);
+    if (const char* v = std::getenv("NX_SHADOW_SCALE")) g_set.shadow = scale_index(v);
+    if (const char* v = std::getenv("NX_TEXTURE_SCALE")) g_set.tex = scale_index(v);
+    if (const char* v = std::getenv("NX_DRAW_MERGE")) g_set.merge = v[0] == '1';
     publish();
 }
 
@@ -537,6 +576,98 @@ void menu_run(const uint8_t* frame, uint32_t pitch, int video, int game_buffer, 
     g_hold_after = true;
     g_open = false;
     log("menu: closed");
+}
+
+// The settings as the environment, for what reads them after this point (the game has not started yet).
+void apply_env() {
+    const Res& r = kResolutions[g_set.res];
+    if (r.value) {
+        setenv("NX_RENDER_RES", r.value, 1);
+        setenv("NX_HANDHELD", "0", 1);
+    } else {
+        setenv("NX_HANDHELD", "1", 1);
+    }
+    setenv("NX_FSR", g_set.fsr ? "1" : "0", 1);
+    setenv("NX_PS4_FPS", std::to_string(g_set.counter).c_str(), 1);
+    setenv("NX_SHADOW_SCALE", kScaleValue[g_set.shadow], 1);
+    setenv("NX_TEXTURE_SCALE", kScaleValue[g_set.tex], 1);
+    setenv("NX_DRAW_MERGE", g_set.merge ? "1" : "0", 1);
+}
+
+// The menu shown when the app opens, like the PC version's launcher: Start game, Settings, Exit. It runs on the boot
+// screen's buffers with the boot screen paused, before the game starts. A change of the CPU core layout needs a restart
+// of the app (the cores are placed at the start): the app starts again once, without this menu (.autostart).
+void startup_menu() {
+    constexpr const char* kAuto = "/data/ProjectDodo/.autostart";
+    if (access(kAuto, F_OK) == 0) {
+        unlink(kAuto);
+        log("menu: started again with the changed settings: no startup menu");
+        return;
+    }
+    if (const char* e = std::getenv("NX_PS4_STARTUP_MENU"); e && e[0] == '0') return;
+    uint8_t* bufs[2] = {boot_buffer(0), boot_buffer(1)};
+    const int video = video_out();
+    if (!bufs[0] || !bufs[1] || video < 0 || !load_fonts()) {
+        log("menu: no boot screen buffers or fonts: no startup menu");
+        return;
+    }
+    log("menu: startup menu");
+    boot_screen_pause(true);
+    const int cores_before = g_set.cores;
+    g_dim.assign(size_t(kW) * kH * 4, 0);
+    for (size_t i = 0; i < g_dim.size(); i += 4) g_dim[i] = 14, g_dim[i + 1] = 52, g_dim[i + 2] = 50, g_dim[i + 3] = 255;
+    MenuState m;
+    m.startup = true;
+    m.page = Page::Start;
+    m.note = "BETA, UNSTABLE: expect freezes and bugs     * applies at the next start";
+    Input in;
+    bool full[2] = {false, false}, seen_pad = false;
+    int k = 0;
+    const auto opened = std::chrono::steady_clock::now();
+    while (!m.done) {
+        uint32_t b = 0;
+        uint8_t ly = 128;
+        seen_pad |= menu_pad(b, ly);
+        step(in, b, ly);
+        if (!seen_pad && std::chrono::steady_clock::now() - opened > std::chrono::seconds(20)) {
+            log("menu: no controller after 20 s: starting the game");
+            m.start = true;
+            break;
+        }
+        std::string title, footer;
+        std::vector<Row> rows;
+        int sel = 0;
+        menu_frame(m, in, title, rows, footer, sel);
+        publish();
+        draw_panel(title, rows, sel, footer, m.note);
+        if (!full[k]) {
+            for (uint32_t y = 0; y < kH; y++)
+                std::memcpy(bufs[k] + size_t(y) * kW * 4, &g_dim[size_t(y) * kW * 4], size_t(kW) * 4);
+            full[k] = true;
+        }
+        for (int y = 0; y < kPh; y++)
+            std::memcpy(bufs[k] + (size_t(kPy + y) * kW + kPx) * 4, &g_panel[size_t(y) * kPw * 4], size_t(kPw) * 4);
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);  // write-combined stores out before the flip
+        sceVideoOutSubmitFlip(video, boot_buffer_index(k), ORBIS_VIDEO_OUT_FLIP_VSYNC, 0);
+        k ^= 1;
+        std::this_thread::sleep_for(std::chrono::milliseconds(33));
+    }
+    publish();
+    save();
+    apply_env();
+    if (m.quit) {
+        log("menu: exit");
+        exit_process(0);
+    }
+    if (g_set.cores != cores_before) {
+        log("menu: the CPU core layout changed: starting the app again");
+        if (FILE* f = std::fopen(kAuto, "w")) std::fclose(f);
+        const char* args[] = {nullptr};
+        sceSystemServiceLoadExec("/app0/eboot.bin", args);  // returns only when it failed
+    }
+    g_hold_after = true;  // the button that chose "Start game" does nothing in the game
+    boot_screen_pause(false);
+    log("menu: start game");
 }
 #else
 // The PC preview: page `page` with `sel` selected over `frame` (or grey), written to `out` as a PPM.
