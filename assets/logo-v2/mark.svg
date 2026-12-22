@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Project Dodo"><title>Project Dodo</title><g>
+<rect width="1024" height="1024" rx="228" fill="#123C3A"/>
+<g stroke="#FF6B4A" stroke-width="40" stroke-linecap="round" fill="none"><path d="M420 770V890M382 894H474"/><path d="M590 770V890M552 894H644"/></g>
+<ellipse cx="480" cy="610" rx="285" ry="222" fill="#F6E9CC"/>
+<path d="M600 520C610 400 640 300 700 250L800 380C760 440 720 520 700 600Z" fill="#F6E9CC"/>
+<circle cx="700" cy="320" r="158" fill="#F6E9CC"/>
+<path d="M330 600C330 520 430 500 520 540C600 575 600 680 520 720C430 755 330 700 330 600Z" fill="#E6D1A2"/>
+<path d="M610 210C610 150 640 112 676 100M666 190C672 130 710 100 750 100M728 196C750 144 796 130 832 150" stroke="#E6D1A2" stroke-width="30" stroke-linecap="round" fill="none"/>
+<path d="M822 276C910 250 1008 290 1004 388C1002 438 962 468 930 452C948 412 916 380 862 382C830 382 808 366 806 336C806 308 812 288 822 276Z" fill="#FF6B4A"/>
+<circle cx="742" cy="304" r="26" fill="#123C3A"/><circle cx="750" cy="295" r="8" fill="#fff"/>
+</g></svg>

@@ -77,6 +77,7 @@ const char* kUsage =
     "  --shader-tool PATH  spirv_harness (default: tools/shaders/spirv_harness beside acnh_prepare)\n"
     "  --cache DIR         zig's cache (default: <out>/.import/zig-cache, removed when done)\n"
     "  --jobs N            compile jobs (default: the cores, as many as the memory holds)\n"
+    "  --ps4               the data folder for the PS4 port: recompiled C++ in gen/ kept, no library built (docs/ps4-release.md)\n"
     "  --x86-level v2|v3   the level of the x86-64 platforms' code: v3 (AVX2, FMA: Intel Haswell, AMD Zen and newer)\n"
     "                      or v2 (SSE4.2: older processors); default: this computer's processor's\n"
     "  --gen-only          the recompiled C++ only, in <out>/gen: no library is built for any platform (no zig\n"
@@ -199,6 +200,7 @@ int main(int argc_, char** argv_) {
     const int argc = int(argv.size());
     prep::Options o;
     std::string platforms = "this";
+    bool ps4 = false;
     std::vector<std::string> exefs, romfs;
     bool progress = false;
     for (int i = 1; i < argc; i++) {
@@ -241,6 +243,12 @@ int main(int argc_, char** argv_) {
             o.in_place = true;
         } else if (a == "--smaller-textures") {
             o.smaller_textures = true;
+        } else if (a == "--ps4") {
+            // the data folder for the PS4 port (ps4/PORTING.md): the recompiled C++ in gen/ (the PS4 build compiles it
+            // into its own app), the shaders, romfs.pak and the add-ons; no library for any computer, so no zig
+            o.gen_only = true;
+            o.keep_gen = true;
+            ps4 = true;
         } else if (a == "--gen-only") {
             o.gen_only = true;
         } else if (a == "--keep-gen") {
@@ -371,6 +379,9 @@ int main(int argc_, char** argv_) {
     if (st.rc == 0) {
         if (progress) std::puts("progress 1 Ready");
         std::printf("ready: %s (abi %s)\n", st.out.c_str(), gl::abi());
+        if (ps4)
+            std::printf("PS4: build the app from %s/gen (ps4/build.sh), then copy analysis/, spirv.pak (or spirv/), romfs.pak"
+                        " (or romfs/) and aoc/ to /data/ProjectDodo/ on the console\n", st.out.c_str());
         return 0;
     }
     std::fprintf(stderr, "acnh_prepare: %s\n", st.rc == 4 ? "cancelled" : st.error.c_str());
