@@ -129,7 +129,7 @@ void publish() {
     g_sharp = g_set.sharp;
     // The present step reads the settings (video.upscaler, video.fsr_sharpness_pct), as the settings screen sets them:
     // NX_FSR only (NX_FSR_SHARP would override the setting for good).
-    setenv("NX_FSR", "NX_PS4_SHARP", g_set.fsr ? "1" : "0", 1);
+    setenv("NX_FSR", g_set.fsr ? "1" : "0", 1);
     config_set("video.upscaler", g_set.fsr ? "fsr" : "linear");
     config_set("video.fsr_sharpness_pct", std::to_string(int(std::lround(std::clamp(g_set.sharp, 0.0f, 2.0f) * 50.0f))));
     g_counter = g_set.counter;
@@ -169,7 +169,7 @@ void parse_map(const char* text, int map[kNxCount]) {
 
 // config.txt with the menu's keys replaced (other lines, comments included, stay as they are).
 void save() {
-    static const char* const kOwned[] = {"NX_RENDER_RES", "NX_HANDHELD", "NX_FSR", "NX_PS4_CORES",
+    static const char* const kOwned[] = {"NX_RENDER_RES", "NX_HANDHELD", "NX_FSR", "NX_PS4_SHARP", "NX_PS4_CORES",
                                          "NX_PS4_MAP", "NX_PS4_FPS", "NX_SHADOW_SCALE", "NX_TEXTURE_SCALE", "NX_DRAW_MERGE"};
     std::vector<std::string> lines;
     if (FILE* f = std::fopen(kConfig, "r")) {
