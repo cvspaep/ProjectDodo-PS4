@@ -11,6 +11,8 @@ void boot_screen_start();
 // The game's first present (ps4_vk_wsi.cpp), before its flip: the boot screen stops drawing (returns once it has)
 // and keeps this boot's numbers for the next one's progress bar. Later calls do nothing.
 void boot_screen_stop();
+// The startup menu (ps4_menu.cpp) draws on the same buffers: the boot screen stops drawing while it is paused.
+void boot_screen_pause(bool paused);
 // Progress: bytes of game data read so far (platform_ps4.cpp read_at), the Vulkan device made (ps4_vk_wsi.cpp).
 void boot_note_bytes(uint64_t bytes);
 void boot_note_graphics();
