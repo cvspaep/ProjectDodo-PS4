@@ -77,6 +77,8 @@ const char* kUsage =
     "  --shader-tool PATH  spirv_harness (default: tools/shaders/spirv_harness beside acnh_prepare)\n"
     "  --cache DIR         zig's cache (default: <out>/.import/zig-cache, removed when done)\n"
     "  --jobs N            compile jobs (default: the cores, as many as the memory holds)\n"
+    "  --ps4               also for the PS4: the recompiled C++ is kept (gen/), no library for this computer, and the PS4 package is\n"
+    "                      built (Linux or WSL 2; ps4/package.sh). --no-pkg: only the data folder (docs/ps4-release.md)\n"
     "  --x86-level v2|v3   the level of the x86-64 platforms' code: v3 (AVX2, FMA: Intel Haswell, AMD Zen and newer)\n"
     "                      or v2 (SSE4.2: older processors); default: this computer's processor's\n"
     "  --gen-only          the recompiled C++ only, in <out>/gen: no library is built for any platform (no zig\n"
@@ -193,12 +195,44 @@ std::string percent(double f) {
 
 }  // namespace
 
+// --ps4: after the data folder, the PS4 package (ps4/package.sh of this release or checkout, run by bash: native on Linux,
+// through WSL on Windows). The package holds the game's code made from the player's own files: it stays on their machines.
+static int ps4_package(const std::string& out, bool build, const char* argv0) {
+    if (!build) {
+        std::printf("PS4: the data folder is ready; build the package with ps4/package.sh %s/gen\n", out.c_str());
+        return 0;
+    }
+    namespace fs = std::filesystem;
+    std::vector<fs::path> where;
+    if (const char* e = std::getenv("NX_PS4_DIR")) where.push_back(fs::path(e));
+    std::error_code ec;
+    const fs::path exe = fs::weakly_canonical(fs::path(argv0), ec).parent_path();
+    for (fs::path d : {exe, exe.parent_path(), fs::current_path(ec)}) where.push_back(d / "ps4");
+    for (const fs::path& d : where) {
+        const fs::path script = d / "package.sh";
+        if (!fs::exists(script, ec)) continue;
+        const std::string gen = (fs::path(out) / "gen").string();
+#if defined(_WIN32)
+        const std::string cmd = "wsl bash \"$(wslpath '" + script.string() + "')\" \"$(wslpath '" + gen + "')\"";
+#else
+        const std::string cmd = "bash '" + script.string() + "' '" + gen + "'";
+#endif
+        std::printf("PS4: building the package (%s)\n", cmd.c_str());
+        std::fflush(stdout);
+        return std::system(cmd.c_str()) == 0 ? 0 : 1;
+    }
+    std::fprintf(stderr, "acnh_prepare: ps4/package.sh not found (next to the program, or NX_PS4_DIR): the data folder is ready, "
+                         "the package was not built\n");
+    return 1;
+}
+
 int main(int argc_, char** argv_) {
     // UTF-8, the preparation's paths (Windows' argv is in the ANSI code page)
     const std::vector<std::string> argv = nx::prepare::detail::utf8_args(argc_, argv_);
     const int argc = int(argv.size());
     prep::Options o;
     std::string platforms = "this";
+    bool ps4 = false, ps4_no_pkg = false;
     std::vector<std::string> exefs, romfs;
     bool progress = false;
     for (int i = 1; i < argc; i++) {
@@ -241,6 +275,14 @@ int main(int argc_, char** argv_) {
             o.in_place = true;
         } else if (a == "--smaller-textures") {
             o.smaller_textures = true;
+        } else if (a == "--ps4") {
+            // the data folder for the PS4 port (ps4/PORTING.md): the recompiled C++ in gen/ (the PS4 build compiles it
+            // into its own app), the shaders, romfs.pak and the add-ons; no library for any computer, so no zig
+            o.gen_only = true;
+            o.keep_gen = true;
+            ps4 = true;
+        } else if (a == "--no-pkg") {
+            ps4_no_pkg = true;
         } else if (a == "--gen-only") {
             o.gen_only = true;
         } else if (a == "--keep-gen") {
@@ -371,6 +413,10 @@ int main(int argc_, char** argv_) {
     if (st.rc == 0) {
         if (progress) std::puts("progress 1 Ready");
         std::printf("ready: %s (abi %s)\n", st.out.c_str(), gl::abi());
+        if (ps4) {
+            const int rc = ps4_package(st.out, !ps4_no_pkg, argv[0].c_str());
+            if (rc != 0) return rc;
+        }
         return 0;
     }
     std::fprintf(stderr, "acnh_prepare: %s\n", st.rc == 4 ? "cancelled" : st.error.c_str());
