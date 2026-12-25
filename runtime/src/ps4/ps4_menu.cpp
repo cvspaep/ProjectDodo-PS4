@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include "ps4_boot_screen.h"
+#include "../platform.h"
 
 #include <algorithm>
 #include <atomic>
@@ -368,7 +369,7 @@ void menu_frame(MenuState& m, const Input& in, std::string& title, std::vector<R
         }
         sel = m.sel;
     } else if (m.page == Page::Main) {
-        enum Act { kResume, kRes, kFsr, kSharp, kShadow, kTex, kMerge, kCounter, kCores, kControls, kDiag, kRestart };
+        enum Act { kResume, kRes, kFsr, kSharp, kShadow, kTex, kMerge, kShowCounter, kPickCores, kControls, kDiag, kRestart };
         std::vector<Act> acts;
         auto add = [&](Act a, Row r) { rows.push_back(std::move(r)), acts.push_back(a); };
         char sharp[32];
@@ -382,8 +383,8 @@ void menu_frame(MenuState& m, const Input& in, std::string& title, std::vector<R
         add(kShadow, {"Shadow resolution", kScaleLabel[g_set.shadow], later});
         add(kTex, {"Texture quality", kScaleLabel[g_set.tex], later});
         add(kMerge, {"Merge draw calls (faster, experimental)", g_set.merge ? "On" : "Off", later});
-        add(kCounter, {"Frame counter", kCounter[g_set.counter]});
-        add(kCores, {"CPU cores", kCores[g_set.cores], true});
+        add(kShowCounter, {"Frame counter", kCounter[g_set.counter]});
+        add(kPickCores, {"CPU cores", kCores[g_set.cores], true});
         add(kControls, {"Controls", ">"});
         if (!m.startup) {
             add(kDiag, {"Capture a diagnostics frame", ""});
@@ -408,8 +409,8 @@ void menu_frame(MenuState& m, const Input& in, std::string& title, std::vector<R
             case kShadow: if (dx) g_set.shadow = std::clamp(g_set.shadow + dx, 0, 3); break;
             case kTex: if (dx) g_set.tex = std::clamp(g_set.tex + dx, 0, 3); break;
             case kMerge: if (dx) g_set.merge = !g_set.merge; break;
-            case kCounter: if (dx) g_set.counter = (g_set.counter + 3 + dx) % 3; break;
-            case kCores: if (dx) g_set.cores = (g_set.cores + 3 + dx) % 3; break;
+            case kShowCounter: if (dx) g_set.counter = (g_set.counter + 3 + dx) % 3; break;
+            case kPickCores: if (dx) g_set.cores = (g_set.cores + 3 + dx) % 3; break;
             case kControls: if (ok || dx > 0) m.page = Page::Controls, m.ctl_sel = 0; break;
             case kDiag: if (ok) m.diag = m.done = true; break;
             case kRestart: if (ok) m.restart = m.done = true; break;
