@@ -564,6 +564,13 @@ void set_guest_core(int64_t host_tid, int core) {
     ps4_set_affinity(k->thread, guest_core_mask(core));
 }
 
+void place_replay_worker(int w) {
+    // cores 4, 5 and 6 (the 7th where granted; without it the third worker shares them)
+    const uint64_t own = g_mode == CoreMode::spread ? g_app_cores : (1ull << (4 + w)) & g_helper_cores;
+    ps4_set_affinity(ps4_pthread_self(), own ? own : g_helper_cores);
+    ps4_boost_thread();
+}
+
 void place_frame_thread(int role) {
     // /data/ProjectDodo/profile.txt: these two are the threads worth sampling (port/ps4_sampler.cpp, samples.log)
     if (access("/data/ProjectDodo/profile.txt", F_OK) == 0) ps4_sampler_register_thread(role == 0 ? "replay" : "game main");
@@ -1110,6 +1117,9 @@ int main() {
     // Hold the game at its own 30 fps mode (present interval 2): an even pace instead of jumping between 60 and lower.
     // NX_FPS_CAP=60 in config.txt restores the game's own behaviour.
     setenv("NX_FPS_CAP", "30", 0);
+    // The frame's commands replayed on several cores (nvn_parallel.cpp). Draw merging is off while it is on.
+    // NX_PARALLEL_REPLAY=0 in config.txt goes back to one replay thread.
+    setenv("NX_PARALLEL_REPLAY", "1", 0);
     // Pipelined submits (the CPU does not wait for the GPU at the end of each frame, nvn_frames.cpp) and uniform
     // buffers bound with dynamic offsets (descriptor sets reused, nvn_pipeline.cpp): course 1-1 from 25-27 fps to 30.
     setenv("NX_PIPELINED", "1", 0);

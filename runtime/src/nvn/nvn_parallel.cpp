@@ -253,12 +253,22 @@ void run_job(Job& j, int w) {
     (*t_clear_once_skip) = nullptr;
 }
 
+// Waiting for work that is about to appear. PS4: a yield gives the core to equal or higher priorities only, so a thread
+// at 650 yielding in a loop starves the 700 helpers, one of which may hold the lock being waited for; a short sleep.
+void worker_backoff() {
+#if defined(__PS4__)
+    plat::sleep_ns(50'000);
+#else
+    std::this_thread::yield();
+#endif
+}
+
 void take_jobs(int w) {
     for (int idle = 0;;) {
         size_t k = g_next.load(std::memory_order_acquire);
         if (k >= g_published.load(std::memory_order_acquire)) {
             if (g_walked.load(std::memory_order_acquire) && k >= g_published.load(std::memory_order_acquire)) break;
-            if (++idle > 64) std::this_thread::yield();
+            if (++idle > 64) worker_backoff();
             continue;
         }
         if (!g_next.compare_exchange_weak(k, k + 1, std::memory_order_acq_rel)) continue;
@@ -283,6 +293,10 @@ void worker_main(int w) {
         int r = setpriority(PRIO_PROCESS, int(gettid()), nice);
         if (w == 0) log("nvn/vk: parallel replay workers at nice %d (%s)", nice, r == 0 ? "ok" : std::strerror(errno));
     }
+#endif
+#if defined(__PS4__)
+    t_replay_slot = w + 1;
+    plat::place_replay_worker(w);
 #endif
     plat::perf_hint_thread();  // part of the frame: in the ADPF session (perf_hint.cpp)
     uint64_t seen = 0;
@@ -391,7 +405,7 @@ bool run_region(VkCommandBuffer& cb, Targets& st, size_t a, size_t b, uint64_t d
         std::unique_lock lk(g_mx);
         g_done_cv.wait(lk, [] { return g_left.load(std::memory_order_acquire) == 0; });
     }
-    while (g_active.load(std::memory_order_acquire)) std::this_thread::yield();  // none still looking for a job
+    while (g_active.load(std::memory_order_acquire)) worker_backoff();  // none still looking for a job
     const uint64_t w3 = plat::monotonic_ns();
     g_pstats.walk_ns += w1 - w0, g_pstats.own_job_ns += w2 - w1, g_pstats.wait_ns += w3 - w2;
     // In order: the workers' buffers, and the replay thread's own replay of the chunks that bailed.
@@ -440,10 +454,10 @@ bool parallel_replay_on() {
             }
         return true;
     }();
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(__PS4__)
     return on && !gpu_profile_on() && !zero_draws_on() && !render_pass_objects();
 #else
-    return false;  // its state is per thread only on Android (nvn_per_thread.h)
+    return false;  // its state is per thread only on Android and PS4 (nvn_per_thread.h)
 #endif
 }
 

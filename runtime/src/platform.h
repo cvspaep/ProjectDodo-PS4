@@ -146,6 +146,8 @@ bool https_request(const std::string& method, const std::string& url,
 #if defined(__ORBIS__)
 // A storyboard of the next frame was asked for (PS4: L3 + R3 held a second; nvn_debug.cpp diag_*). Once per ask.
 bool take_diag_request();
+// A parallel replay worker (w from 0): a helper core of its own, at the replay thread's priority.
+void place_replay_worker(int w);
 // The present step's FSR 1 settings as they are now (the PS4's quick menu changes them while the game runs): false
 // where the environment's NX_FSR / NX_FSR_SHARP stay in charge.
 bool live_fsr(bool& on, float& sharpness);

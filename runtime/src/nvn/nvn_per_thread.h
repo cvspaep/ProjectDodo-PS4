@@ -20,6 +20,11 @@ inline int replay_slot() {
     const uintptr_t tp = thread_pointer();
     return tp == g_replay_tp[1] ? 1 : tp == g_replay_tp[2] ? 2 : tp == g_replay_tp[3] ? 3 : 0;
 }
+#elif defined(__PS4__)
+// PS4: the runtime is part of the program, where thread_local is one load off the thread pointer.
+constexpr int kReplaySlots = 4;
+inline thread_local int t_replay_slot = 0;  // 1..3: the workers (nvn_parallel.cpp)
+inline int replay_slot() { return t_replay_slot; }
 #else
 constexpr int kReplaySlots = 1;  // one replaying thread
 inline int replay_slot() { return 0; }
