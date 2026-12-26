@@ -1107,6 +1107,9 @@ int main() {
     // then RCAS sharpening) brings it to the TV's 1080p in the present pass (nvn_present.cpp).
     setenv("NX_FSR", "1", 0);
     setenv("NX_RENDER_RES", "1280x720", 0);
+    // Hold the game at its own 30 fps mode (present interval 2): an even pace instead of jumping between 60 and lower.
+    // NX_FPS_CAP=60 in config.txt restores the game's own behaviour.
+    setenv("NX_FPS_CAP", "30", 0);
     // Pipelined submits (the CPU does not wait for the GPU at the end of each frame, nvn_frames.cpp) and uniform
     // buffers bound with dynamic offsets (descriptor sets reused, nvn_pipeline.cpp): course 1-1 from 25-27 fps to 30.
     setenv("NX_PIPELINED", "1", 0);
